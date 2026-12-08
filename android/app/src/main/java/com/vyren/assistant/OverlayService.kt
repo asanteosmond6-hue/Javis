@@ -49,7 +49,7 @@ class OverlayService : Service() {
         private const val CHANNEL = "vyren_floating"
         private const val NOTIF_ID = 77
 
-        fun setAppVisible(visible: Boolean) {
+        fun notifyAppVisible(visible: Boolean) {
             appVisible = visible
             instance?.applyVisibility()
         }

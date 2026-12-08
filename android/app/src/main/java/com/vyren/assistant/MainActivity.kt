@@ -162,8 +162,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onStart() { super.onStart(); OverlayService.setAppVisible(true) }
-    override fun onStop() { OverlayService.setAppVisible(false); super.onStop() }
+    override fun onStart() { super.onStart(); OverlayService.notifyAppVisible(true) }
+    override fun onStop() { OverlayService.notifyAppVisible(false); super.onStop() }
 
     internal fun getNativeVoicesJson(): String {
         val arr = JSONArray()
