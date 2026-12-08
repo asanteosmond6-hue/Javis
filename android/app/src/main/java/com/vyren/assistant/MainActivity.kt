@@ -3,6 +3,8 @@ package com.vyren.assistant
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
 import android.graphics.Color
 import android.os.Bundle
 import android.speech.RecognizerIntent
@@ -32,13 +34,19 @@ class MainActivity : ComponentActivity() {
     private var ttsReady = false
     private var recognizer: SpeechRecognizer? = null
     private var pendingVoiceStart = false
+    private var pendingFloating = false
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted && pendingVoiceStart) startRecognizer()
-        else notifyJs("onNativeRecognitionError", "Microphone permission was not granted")
-        pendingVoiceStart = false
+        if (pendingFloating) {
+            pendingFloating = false
+            launchFloatingService(granted)
+        } else {
+            if (granted && pendingVoiceStart) startRecognizer()
+            else notifyJs("onNativeRecognitionError", "Microphone permission was not granted")
+            pendingVoiceStart = false
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -123,6 +131,39 @@ class MainActivity : ComponentActivity() {
     }
 
     private var offlineFallbackLoaded = false
+
+    internal fun startFloatingFlow() {
+        runOnUiThread {
+            if (!Settings.canDrawOverlays(this)) {
+                notifyJs("onFloatingStatus", "Allow \"Display over other apps\" for VYREN, then come back and tap Start again.")
+                try { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) } catch (_: Exception) {}
+                return@runOnUiThread
+            }
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                pendingFloating = true
+                permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            } else launchFloatingService(true)
+        }
+    }
+
+    private fun launchFloatingService(micGranted: Boolean) {
+        try {
+            ContextCompat.startForegroundService(this, Intent(this, OverlayService::class.java))
+            notifyJs("onFloatingStatus", if (micGranted) "Floating orb is ON. Press Home or open another app to see it." else "Floating orb is ON, but microphone is not allowed, so it can float and talk but not listen.")
+        } catch (e: Exception) {
+            notifyJs("onFloatingStatus", "Could not start the floating orb: " + (e.message ?: "unknown error"))
+        }
+    }
+
+    internal fun stopFloatingFlow() {
+        runOnUiThread {
+            stopService(Intent(this, OverlayService::class.java))
+            notifyJs("onFloatingStatus", "Floating orb is OFF.")
+        }
+    }
+
+    override fun onStart() { super.onStart(); OverlayService.setAppVisible(true) }
+    override fun onStop() { OverlayService.setAppVisible(false); super.onStop() }
 
     internal fun getNativeVoicesJson(): String {
         val arr = JSONArray()

@@ -382,10 +382,16 @@ body:not(.settings-open) .reactor-float{translate:var(--ox,0px) var(--oy,0px);tr
           <div class="row"><button class="btn" id="aiSave">Save AI settings</button><button class="btn" id="aiTest">Test</button><button class="btn sm" id="aiPreview">Preview shared context</button></div>
           <div class="interim" id="aiStatus" aria-live="polite"></div>
         </div>
+        <div class="card" id="floatCard" style="display:none">
+          <h2>Floating orb · over other apps</h2>
+          <p style="font-size:.85rem;color:var(--muted);margin-bottom:12px">Turns on a live purple orb that floats above other apps, even when VYREN is closed. It drifts around the screen, says hello now and then, and you can drag it. Tap it and say <b>open YouTube</b> (or any app), ask for a joke or the time. Long-press it to open VYREN. Say <b>quiet</b> to stop the chatter. Use the notification to turn it off.</p>
+          <div class="row"><button class="btn" id="floatOn">Start floating orb</button><button class="btn sm" id="floatOff">Stop</button></div>
+          <div class="interim" id="floatStatus" aria-live="polite"></div>
+        </div>
         <div class="card">
           <h2>Device access · Android path</h2>
           <p style="font-size:.85rem;color:var(--muted);margin-bottom:10px">VYREN will ask before actions that affect your device or protected data. This PWA can use supported browser features while it is open, but it cannot reliably listen after it is closed, work while the screen is locked, or float above other apps. Those capabilities need a native Android companion with explicit microphone, notification and overlay permissions where supported.</p>
-          <div class="label">Current mode: secure in-app voice · permission-based web features</div>
+          <div class="label">Current mode: secure in-app voice · permission-based web features · optional floating orb (Android app)</div>
         </div>
         <div class="card">
           <h2>Google Calendar · Phase 2</h2>
@@ -1219,6 +1225,17 @@ log("sys", "VYREN core online. Tap the floating reactor to listen, or use Talk f
   new MutationObserver(() => { if (busy()) center(); }).observe(rc, { attributes: true, attributeFilter: ["class"] });
   new MutationObserver(() => { if (busy()) center(); }).observe(document.body, { attributes: true, attributeFilter: ["class"] });
   setTimeout(tick, 7000);
+})();
+
+/* ===== VYREN v10: floating orb controls (Android app only) ===== */
+(() => {
+  if (!nativeAndroid || typeof window.VyrenNative.startFloating !== "function") return;
+  $("#floatCard").style.display = "";
+  const st = m => { $("#floatStatus").textContent = m; };
+  window.onFloatingStatus = st;
+  try { st(window.VyrenNative.isFloating() ? "Floating orb is ON." : "Floating orb is OFF."); } catch (e) {}
+  $("#floatOn").onclick = () => window.VyrenNative.startFloating();
+  $("#floatOff").onclick = () => window.VyrenNative.stopFloating();
 })();
 })();
 </script>

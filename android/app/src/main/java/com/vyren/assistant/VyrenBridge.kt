@@ -19,4 +19,13 @@ class VyrenBridge(private val activity: MainActivity) {
 
     @JavascriptInterface
     fun stopVoiceInput() = activity.stopNativeVoiceInput()
+
+    @JavascriptInterface
+    fun startFloating() = activity.startFloatingFlow()
+
+    @JavascriptInterface
+    fun stopFloating() = activity.stopFloatingFlow()
+
+    @JavascriptInterface
+    fun isFloating(): Boolean = OverlayService.instance != null
 }
