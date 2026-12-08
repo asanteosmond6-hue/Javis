@@ -1,0 +1,25 @@
+{
+  "name": "VYREN \u2014 Personal AI Operating System",
+  "short_name": "VYREN",
+  "description": "VYREN personal AI assistant with a native voice-enabled violet arc reactor",
+  "start_url": "./jarvis.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#070410",
+  "theme_color": "#070410",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
