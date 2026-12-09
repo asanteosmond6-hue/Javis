@@ -2,85 +2,75 @@ package com.vyren.assistant
 
 import android.animation.ValueAnimator
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
-import android.graphics.DashPathEffect
 import android.graphics.Paint
-import android.graphics.RadialGradient
 import android.graphics.RectF
-import android.graphics.Shader
 import android.os.SystemClock
 import android.view.View
 import android.view.animation.LinearInterpolator
 import kotlin.math.min
 import kotlin.math.sin
 
-/** The floating purple orb. mode: 0 idle, 1 listening, 2 speaking. Always purple. */
+/** VYREN's hovering robotic companion. mode: 0 idle, 1 listening, 2 speaking. */
 class OrbView(context: Context) : View(context) {
     @Volatile var mode = 0
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val rect = RectF()
-    private var core: RadialGradient? = null
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val bot: Bitmap = BitmapFactory.decodeResource(resources, R.drawable.vyren_bot)
+    private val dest = RectF()
     private var flashLevel = 0f
     private var rot = 0f
 
-    private val spinner = ValueAnimator.ofFloat(0f, 360f).apply {
+    private val animator = ValueAnimator.ofFloat(0f, 360f).apply {
         duration = 7000
         repeatCount = ValueAnimator.INFINITE
         interpolator = LinearInterpolator()
         addUpdateListener {
             rot = it.animatedValue as Float
-            if (flashLevel > 0f) flashLevel = (flashLevel - 0.012f).coerceAtLeast(0f)
+            if (flashLevel > 0f) flashLevel = (flashLevel - 0.018f).coerceAtLeast(0f)
             invalidate()
         }
     }
 
     fun flash() { flashLevel = 1f }
 
-    override fun onAttachedToWindow() { super.onAttachedToWindow(); spinner.start() }
-    override fun onDetachedFromWindow() { spinner.cancel(); super.onDetachedFromWindow() }
-
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        super.onSizeChanged(w, h, oldw, oldh)
-        val r = min(w, h) / 2f
-        core = RadialGradient(
-            w / 2f, h / 2f, r * 0.5f,
-            intArrayOf(0xFFFFFFFF.toInt(), 0xFFB56AFF.toInt(), 0x00A855F7),
-            floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP
-        )
-    }
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); animator.start() }
+    override fun onDetachedFromWindow() { animator.cancel(); super.onDetachedFromWindow() }
 
     override fun onDraw(canvas: Canvas) {
-        val cx = width / 2f
-        val cy = height / 2f
-        val r = min(width, height) / 2f
+        super.onDraw(canvas)
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
         val t = SystemClock.uptimeMillis() / 1000f
-        val speed = when (mode) { 1 -> 7f; 2 -> 11f; else -> 2.4f }
-        val depth = if (mode == 0) 0.07f else 0.16f
-        val beat = 1f + depth * sin(t * speed) + flashLevel * 0.25f
+        val speed = when (mode) { 1 -> 7.5f; 2 -> 11f; else -> 1.8f }
+        val bob = sin(t * speed) * if (mode == 0) h * .035f else h * .065f
+        val pulse = if (mode == 0) .0f else .12f
+        val scale = 1f + sin(t * speed) * pulse + flashLevel * .06f
+        val size = min(w, h) * .92f * scale
+        val cx = w / 2f
+        val cy = h / 2f + bob
 
-        paint.style = Paint.Style.FILL
-        paint.pathEffect = null
-        paint.shader = core
+        // Soft cyan hover glow beneath the companion.
+        glowPaint.color = when (mode) {
+            1 -> 0x7740DFFF
+            2 -> 0x9950BFFF
+            else -> 0x4430BFFF
+        }
+        glowPaint.setShadowLayer(min(w, h) * .12f, 0f, min(w, h) * .08f, glowPaint.color)
+        canvas.drawOval(
+            cx - size * .28f, cy + size * .34f,
+            cx + size * .28f, cy + size * .43f, glowPaint
+        )
+        glowPaint.clearShadowLayer()
+
+        dest.set(cx - size / 2f, cy - size / 2f, cx + size / 2f, cy + size / 2f)
         canvas.save()
-        canvas.scale(beat, beat, cx, cy)
-        canvas.drawCircle(cx, cy, r * 0.5f, paint)
+        canvas.rotate(sin(t * 1.1f) * if (mode == 0) 1.5f else 2.5f, cx, cy)
+        paint.alpha = 255
+        canvas.drawBitmap(bot, null, dest, paint)
         canvas.restore()
-        paint.shader = null
-
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = r * 0.03f
-        paint.color = 0x99B56AFF.toInt()
-        paint.pathEffect = DashPathEffect(floatArrayOf(r * 0.05f, r * 0.09f), 0f)
-        canvas.drawCircle(cx, cy, r * 0.92f, paint)
-        paint.pathEffect = null
-
-        paint.color = 0xCCA855F7.toInt()
-        rect.set(cx - r * 0.7f, cy - r * 0.7f, cx + r * 0.7f, cy + r * 0.7f)
-        canvas.drawArc(rect, rot, 100f, false, paint)
-        canvas.drawArc(rect, rot + 180f, 100f, false, paint)
-
-        paint.color = 0x88D8B4FE.toInt()
-        rect.set(cx - r * 0.55f, cy - r * 0.55f, cx + r * 0.55f, cy + r * 0.55f)
-        canvas.drawArc(rect, -rot * 1.6f, 70f, false, paint)
     }
 }

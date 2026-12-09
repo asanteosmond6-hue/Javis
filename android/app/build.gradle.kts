@@ -11,8 +11,8 @@ android {
         applicationId = "com.vyren.assistant"
         minSdk = 26
         targetSdk = 35
-        versionCode = 12
-        versionName = "11.0-pet-orb"
+        versionCode = 14
+        versionName = "13.0-handsfree-hovering-companion"
     }
 
     buildTypes {
@@ -36,4 +36,5 @@ dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.activity:activity-ktx:1.10.1")
     implementation("androidx.webkit:webkit:1.12.1")
+    implementation("com.google.android.gms:play-services-auth:22.0.0")
 }

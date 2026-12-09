@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#070410">
 <link rel="icon" href="icon-192.png">
 <meta name="mobile-web-app-capable" content="yes">
-<title>VYREN — Orb Interface</title>
+<title>VYREN — AI Companion</title>
 <style>
 :root{
   --bg:#070410; --bg2:#140a24; --cyan:#a855f7; --cyan2:#7e22ce; --gold:#ffb300;
@@ -58,6 +58,36 @@ h2{font-weight:400;letter-spacing:.3em;font-size:.9rem;color:var(--cyan);text-tr
 .reactor i:nth-child(3){inset:40px;border-style:dotted;animation:spin 10s linear infinite}
 .reactor i:nth-child(4){inset:66px;background:radial-gradient(circle,var(--cyan) 0,rgba(168,85,247,.15) 60%,transparent 70%);border:0;opacity:.9;animation:pulse 2.4s ease-in-out infinite;box-shadow:0 0 40px var(--cyan)}
 .reactor span{position:absolute;inset:0;display:grid;place-items:center;font-size:.48rem;letter-spacing:.12em;color:#160a24;font-weight:800;z-index:2}
+
+/* VYREN hovering companion body */
+.reactor-float{
+  width:clamp(142px,30vw,190px);height:clamp(142px,30vw,190px);
+  right:12px;bottom:14px;padding:0;border:0;border-radius:0;
+  background:transparent;box-shadow:none;backdrop-filter:none;
+  filter:drop-shadow(0 16px 18px rgba(0,0,0,.62));
+}
+.reactor{width:100%;height:100%;filter:none;overflow:visible}
+.reactor i{display:none}
+.reactor img{
+  position:absolute;inset:0;width:100%;height:100%;object-fit:contain;
+  animation:vyren-hover 4.8s ease-in-out infinite;
+  filter:drop-shadow(0 0 12px rgba(0,190,255,.32));
+  transform-origin:50% 55%;
+}
+.reactor span{
+  inset:auto 50% 3px auto;transform:translateX(50%);
+  width:max-content;padding:5px 10px;border:1px solid rgba(0,190,255,.5);
+  border-radius:99px;background:rgba(3,12,24,.86);color:#bceeff;
+  font-size:.52rem;letter-spacing:.16em;box-shadow:0 0 16px rgba(0,190,255,.18);
+}
+.reactor.listening img{animation:vyren-listen 1.2s ease-in-out infinite;filter:drop-shadow(0 0 22px rgba(0,210,255,.8))}
+.reactor.speaking img{animation:vyren-speak .72s ease-in-out infinite;filter:drop-shadow(0 0 24px rgba(50,170,255,.85))}
+.reactor.listening span,.reactor.speaking span{border-color:#40dfff;color:#e1faff}
+@keyframes vyren-hover{0%,100%{transform:translateY(0) rotate(-1deg)}50%{transform:translateY(-12px) rotate(1deg)}}
+@keyframes vyren-listen{0%,100%{transform:translateY(-2px) scale(1)}50%{transform:translateY(-9px) scale(1.045)}}
+@keyframes vyren-speak{0%,100%{transform:translateY(-4px) scale(1)}50%{transform:translateY(-8px) scale(1.025)}}
+@media(max-width:480px){.reactor-float{width:138px;height:138px;right:5px;bottom:8px}}
+
 /* Listening and speaking remain in VYREN's violet identity. */
 .reactor.listening i:nth-child(1){animation-duration:5s;opacity:1}
 .reactor.listening i:nth-child(4){animation-duration:1s;background:radial-gradient(circle,#e9d5ff,var(--cyan) 48%,transparent 74%);box-shadow:0 0 54px var(--cyan)}
@@ -217,6 +247,15 @@ body:not(.settings-open) #settingsBtn{border-color:rgba(168,85,247,.55);color:#e
 body:not(.settings-open) .reactor{filter:drop-shadow(0 0 28px rgba(168,85,247,.34))!important}
 
 
+/* ===== VYREN v13: cinematic hovering robot home ===== */
+body:not(.settings-open) .reactor-float{width:min(68vw,58vh,390px);height:min(68vw,58vh,390px);padding:0;background:transparent;border:0;box-shadow:none;filter:drop-shadow(0 22px 26px rgba(0,0,0,.55));}
+body:not(.settings-open) .reactor{filter:none!important;}
+body:not(.settings-open) .reactor img{filter:drop-shadow(0 0 18px rgba(0,190,255,.32));}
+body:not(.settings-open) .reactor span{background:rgba(3,12,24,.78);border-color:rgba(0,190,255,.42);color:#c8f4ff;}
+body:not(.settings-open) .reactor.listening img{filter:drop-shadow(0 0 28px rgba(0,210,255,.82));}
+body:not(.settings-open) .reactor.speaking img{filter:drop-shadow(0 0 30px rgba(65,160,255,.9));}
+@media(max-width:520px){body:not(.settings-open) .reactor-float{width:min(76vw,52vh,310px);height:min(76vw,52vh,310px);}}
+
 /* ===== VYREN v9.1: periodic playful idle motion ===== */
 body:not(.settings-open) .reactor-float{translate:var(--ox,0px) var(--oy,0px);transition:translate 2.4s cubic-bezier(.45,0,.2,1)}
 .reactor-float.wiggle .reactor{animation:vyWiggle 1s ease-in-out}
@@ -362,7 +401,7 @@ body:not(.settings-open) .reactor-float{translate:var(--ox,0px) var(--oy,0px);tr
         </div>
         <div class="card">
           <h2>Google Drive</h2>
-          <p style="font-size:.85rem;color:var(--muted);margin-bottom:12px">Your notes and tasks can sync to a private file in your Google Drive. Add your OAuth Web Client ID below to connect.</p>
+          <p style="font-size:.85rem;color:var(--muted);margin-bottom:12px">On Android, VYREN uses the native Google permission screen. The Web Client ID below is only for the browser version.</p>
           <div class="setrow"><span class="label">Google OAuth Client ID</span><input id="clientId" placeholder="xxxxxxxx.apps.googleusercontent.com"></div>
           <div class="row">
             <button class="btn" id="saveClient">Save ID</button>
@@ -385,13 +424,13 @@ body:not(.settings-open) .reactor-float{translate:var(--ox,0px) var(--oy,0px);tr
         <div class="card" id="floatCard" style="display:none">
           <h2>Floating orb · over other apps</h2>
           <p style="font-size:.85rem;color:var(--muted);margin-bottom:12px">Turns on a live purple orb that floats above other apps, even when VYREN is closed. It drifts around the screen, says hello now and then, and you can drag it. It is a cheeky pet: it pesters you now and then. Tap it and say things like <b>open YouTube</b>, <b>call Mum</b>, <b>text Kofi saying I am late</b>, <b>set a timer for 10 minutes</b>, <b>remind me in 20 minutes to eat</b>, <b>wake me at 6:30 am</b>, <b>torch on</b>, <b>volume up</b>, <b>search for jollof recipe</b>, or just chat (needs your AI key). Calls and texts always ask you to confirm. Long-press the orb to open VYREN. Say <b>quiet</b> to stop the chatter. Use the notification to turn it off.</p>
-          <div class="row"><button class="btn" id="floatOn">Start floating orb</button><button class="btn sm" id="floatOff">Stop</button></div>
+          <div class="row"><button class="btn" id="floatOn">Start hands-free companion</button><button class="btn sm" id="floatOff">Stop</button></div>
           <div class="interim" id="floatStatus" aria-live="polite"></div>
         </div>
         <div class="card">
           <h2>Device access · Android path</h2>
-          <p style="font-size:.85rem;color:var(--muted);margin-bottom:10px">VYREN will ask before actions that affect your device or protected data. This PWA can use supported browser features while it is open, but it cannot reliably listen after it is closed, work while the screen is locked, or float above other apps. Those capabilities need a native Android companion with explicit microphone, notification and overlay permissions where supported.</p>
-          <div class="label">Current mode: secure in-app voice · permission-based web features · optional floating orb (Android app)</div>
+          <p style="font-size:.85rem;color:var(--muted);margin-bottom:10px">On Android, start the hands-free companion to keep the hovering bot above other apps and listen for your chosen wake nickname. Android requires microphone, notification and display-over-other-apps permissions. Browser-only PWA mode cannot provide the same background behaviour.</p>
+          <div class="label">Android companion: movable hovering bot · hands-free wake nickname · foreground microphone service</div>
         </div>
         <div class="card">
           <h2>Google Calendar · Phase 2</h2>
@@ -403,8 +442,8 @@ body:not(.settings-open) .reactor-float{translate:var(--ox,0px) var(--oy,0px);tr
     </section>
   </main>
 </div>
-<div class="reactor-float" aria-label="VYREN voice control">
-  <div class="reactor" id="reactor" role="button" tabindex="0" aria-label="Toggle VYREN listening" title="Tap to start or stop listening"><i></i><i></i><i></i><i></i><span id="reactorLbl">STANDBY</span></div>
+<div class="reactor-float" aria-label="VYREN hovering companion">
+  <div class="reactor" id="reactor" role="button" tabindex="0" aria-label="Toggle VYREN listening" title="VYREN companion"><img src="vyren_bot.png" alt="VYREN hovering robotic companion"><span id="reactorLbl">STANDBY</span></div>
 </div>
 <div id="holo"><div class="holo-scan"></div><div id="holoSub">VYREN · RESPONSE</div><div id="holoText" aria-live="polite"></div></div>
 <div class="toast" id="toast"></div>
@@ -531,6 +570,11 @@ function setSync(on) {
 function clientId() { return GOOGLE_CLIENT_ID || (function () { try { return localStorage.getItem(LS_CLIENT) || ""; } catch (e) { return ""; } })(); }
 
 function signIn() {
+  if (window.VYREN_NATIVE_APP && window.VyrenNative && typeof VyrenNative.authorizeGoogle === "function") {
+    toast("Opening secure Google sign-in…");
+    VyrenNative.authorizeGoogle(SCOPE, "drive");
+    return;
+  }
   const cid = clientId();
   if (!cid) { toast("Add your Google Client ID in Settings first"); show("settings"); return; }
   if (!(window.google && google.accounts && google.accounts.oauth2)) { toast("Google library still loading — retry in a moment"); return; }
@@ -931,7 +975,7 @@ $("#reactor").onclick = toggleReactor;
 $("#reactor").addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleReactor(); } });
 $("#muteBtn").onclick = () => setMute(!muted);
 $("#contBtn").onclick = () => {
-  if (nativeAndroid) { setContinuous(false); toast("Native mode uses tap-to-talk. Background wake-word listening is not enabled."); return; }
+  if (nativeAndroid) { setContinuous(false); toast("Hands-free wake listening is managed by the floating companion. Start it in Settings → Device access."); return; }
   setContinuous(!continuous); if (continuous) startListening(); else stopListening();
 };
 $("#typedGo").onclick = sendTyped;
@@ -981,12 +1025,18 @@ $("#setRate").oninput = e => { data.settings.rate = Number(e.target.value); appl
 $("#setRate").onchange = persist;
 $("#setVoice").onchange = e => { data.settings.voice = e.target.value; persist(); toast(e.target.value ? "Voice changed to " + e.target.value : "Using device default voice"); };
 $("#setVoiceStyle").onchange = e => { data.settings.voiceStyle = e.target.value; persist(); toast("Voice character: " + e.target.options[e.target.selectedIndex].text.split(" · ")[0]); };
-$("#setWake").onchange = e => { data.settings.wakeWord = (e.target.value.trim().toLowerCase() || "vyren"); applySettings(); persist(); toast("Wake word: " + data.settings.wakeWord); };
+$("#setWake").onchange = e => { data.settings.wakeWord = (e.target.value.trim().toLowerCase() || "vyren"); applySettings(); persist(); if (nativeAndroid && window.VyrenNative?.setWakeWord) window.VyrenNative.setWakeWord(data.settings.wakeWord); toast("Wake nickname: " + data.settings.wakeWord); };
 $("#setTheme").onchange = e => { data.settings.theme = e.target.value; applySettings(); persist(); };
 $("#setSens").oninput = e => { data.settings.sensitivity = Number(e.target.value); applySettings(); saveLocal(); };
 $("#setSens").onchange = persist;
 $("#testVoice").onclick = () => speak("Voice check complete. I am VYREN. Systems are online, and I am ready when you are.");
 $("#clientId").value = clientId();
+if (window.VYREN_NATIVE_APP) {
+  const clientInput = $("#clientId");
+  const saveClientButton = $("#saveClient");
+  if (clientInput) clientInput.closest(".setrow").style.display = "none";
+  if (saveClientButton) saveClientButton.style.display = "none";
+}
 $("#saveClient").onclick = () => { try { localStorage.setItem(LS_CLIENT, $("#clientId").value.trim()); } catch (e) {} tokenClient = null; toast("Client ID saved"); };
 $("#authBtn").onclick = () => accessToken ? signOut() : signIn();
 $("#syncNow").onclick = async () => { if (!accessToken) return toast("Sign in first"); await driveSave(); toast("Synced"); };
@@ -1149,7 +1199,35 @@ function localConversation(q) {
 
 /* ================= GOOGLE CALENDAR (Phase 2) ================= */
 let calToken = null, calClient = null;
+window.onNativeGoogleAuthorization = async function (payload) {
+  const splitAt = payload.lastIndexOf("\n");
+  const token = splitAt >= 0 ? payload.slice(0, splitAt) : payload;
+  const purpose = splitAt >= 0 ? payload.slice(splitAt + 1) : "drive";
+  const tokenResponse = { access_token: token, expires_in: 3600 };
+  if (purpose === "calendar") {
+    calToken = token;
+    cacheToken("jarvis_cal_token", tokenResponse);
+    $("#calStatus").textContent = "Calendar connected.";
+    speak("Calendar connected.");
+    return;
+  }
+  accessToken = token;
+  cacheToken("jarvis_token", tokenResponse);
+  setSync(true);
+  try { await driveLoad(); speak("Google Drive connected. Memory online."); }
+  catch (e) { toast(e.message || "Drive connection failed"); }
+};
+window.onNativeGoogleAuthorizationError = function (message) {
+  toast("Google sign-in: " + (message || "could not complete"));
+  $("#driveStatus").textContent = message || "Google sign-in failed";
+  $("#calStatus").textContent = message || "Google sign-in failed";
+};
 $("#calConnect").onclick = () => {
+  if (window.VYREN_NATIVE_APP && window.VyrenNative && typeof VyrenNative.authorizeGoogle === "function") {
+    toast("Requesting Google Calendar permission…");
+    VyrenNative.authorizeGoogle("https://www.googleapis.com/auth/calendar.events", "calendar");
+    return;
+  }
   const cid = clientId(); if (!cid) return toast("Add your Google Client ID first");
   if (!(window.google && google.accounts && google.accounts.oauth2)) return toast("Google library still loading");
   if (!calClient) calClient = google.accounts.oauth2.initTokenClient({ client_id: cid, scope: "https://www.googleapis.com/auth/calendar.events", callback: r => {
@@ -1201,7 +1279,7 @@ loadLocal(); applySettings(); renderAll(); loadAiUi(); restoreToken();
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js").catch(() => {});
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && wantListen && !wakeLock && navigator.wakeLock) navigator.wakeLock.request("screen").then(l => { wakeLock = l; }).catch(() => {}); });
 if (SR) $("#stVoice").textContent = "STANDBY"; else $("#stVoice").textContent = "UNSUPPORTED";
-log("sys", "VYREN core online. Tap the floating reactor to listen, or use Talk for a single command.");
+log("sys", "VYREN core online. Say your wake nickname when the hands-free companion is active, or tap the bot to speak.");
 
 /* ===== VYREN v9.1: periodic playful idle motion (idle only, never while listening/speaking) ===== */
 (() => {
@@ -1233,9 +1311,10 @@ log("sys", "VYREN core online. Tap the floating reactor to listen, or use Talk f
   if (!nativeAndroid || typeof window.VyrenNative.startFloating !== "function") return;
   $("#floatCard").style.display = "";
   const st = m => { $("#floatStatus").textContent = m; };
+  window.onNativeWakeWordStatus = st;
   window.onFloatingStatus = st;
-  try { st(window.VyrenNative.isFloating() ? "Floating orb is ON." : "Floating orb is OFF."); } catch (e) {}
-  $("#floatOn").onclick = () => window.VyrenNative.startFloating();
+  try { st(window.VyrenNative.isFloating() ? "VYREN companion is ON." : "VYREN companion is OFF."); } catch (e) {}
+  $("#floatOn").onclick = () => window.VyrenNative.startFloating(data.settings.wakeWord || "vyren");
   $("#floatOff").onclick = () => window.VyrenNative.stopFloating();
 })();
 

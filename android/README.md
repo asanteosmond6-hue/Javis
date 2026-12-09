@@ -1,39 +1,63 @@
-# VYREN v7 — Native Android Voice Preview
+# VYREN Android — final companion build
 
-This is the first native Android companion scaffold for the existing VYREN v6 web app. It is an incremental extension, not a replacement for the PWA.
+This is the native Android companion for the existing VYREN web app. It keeps the existing app and settings, uses the included realistic hovering robot artwork, and adds a foreground hands-free wake-word listener.
 
-## Included in this preview
+## What is included
 
-- Existing VYREN v6 interface, notes/tasks, AI-provider settings, Google/Drive/Calendar code, violet floating reactor and handoff document bundled under `app/src/main/assets/www/`.
-- Android `WebView` shell that opens the existing GitHub Pages URL first and falls back to the bundled web app when the page cannot load.
-- Native Android Text-to-Speech (TTS) voice list, voice selection, rate and pitch controls, stop-speaking support, and speech-progress callbacks that animate the reactor while Android TTS speaks.
-- Native tap-to-talk speech recognition using Android's speech recognition service while the app is in the foreground.
-- Runtime microphone permission prompt and clear error callbacks when permission or a recognition service is unavailable.
-- Navigation restricted to the known VYREN GitHub Pages host and the local Android asset host; external HTTPS links open outside the WebView.
+- Existing VYREN web interface and local asset fallback.
+- Realistic cyan-eyed hovering robot on the home screen and as the movable Android overlay.
+- Native Android speech output and voice selection.
+- Hands-free wake nickname monitoring while the foreground companion service is active. The nickname comes from Settings → Voice → Wake word (default: `vyren`). Say the nickname, then your request; for example, “Vyren, open YouTube.”
+- Native on-device speech recognition is preferred when the device has an installed offline recognition model. If it does not, Android's configured recognition provider may need internet access. This is not a dedicated low-power hardware hotword engine.
+- Google Drive and Calendar authorization through Android's native Google authorization flow. The web OAuth client remains for the hosted/PWA version only.
+- Foreground notification and explicit microphone/overlay permissions. Tap the bot to speak manually; stop the companion from Settings to stop background listening.
 
-## Important limits — this is deliberate
+## Google sign-in: correct Android setup
 
-- This is **source code**, not a compiled APK. Build it with Android Studio on a computer with Android SDK Platform 35 and JDK 17. This environment did not have the Android SDK/Gradle toolchain available, so no APK build or tablet installation is claimed.
-- Tap-to-talk is foreground-only. There is no always-on microphone, background wake-word service, lock-screen listening, or overlay above other apps in this preview.
-- Google sign-in/Drive/Calendar flows have not been validated inside Android WebView. Google may reject embedded WebView authentication. The bundled local/offline fallback also does not share the authorized GitHub Pages web origin. Keep using the existing PWA in Chrome for Google account setup until a native OAuth flow is implemented and tested.
-- The native speech service and selected Android voice depend on the speech engines and voice packs installed on the tablet. Some voices may require a download or network connection.
-- The recognizer may use the Android device's configured speech service; microphone access is requested only after the user taps the VYREN voice control.
+A **Web application OAuth client ID is not the Android client**. Keep the existing Web client ID for the GitHub Pages/PWA version, but create an additional **Android OAuth client** for this APK.
 
-## Build in Android Studio
+1. In Google Cloud Console, open APIs & Services → Credentials.
+2. Create Credentials → OAuth client ID → **Android**.
+3. For the APK produced by `assembleDebug`, enter this package name exactly:
 
-1. Open Android Studio on a computer.
-2. Choose **Open** and select this `android` folder (the folder containing `settings.gradle.kts`).
-3. Allow Gradle sync. If Android Studio offers to install Android SDK Platform 35, accept it.
-4. Connect the Android tablet with USB debugging enabled, or use an Android emulator.
-5. Press **Run**. The debug app id is `com.vyren.assistant.debug`.
-6. Tap VYREN's floating reactor or the Talk control. Grant microphone permission when Android asks. Choose an installed voice in Settings and press **Test voice**.
+   `com.vyren.assistant.debug`
 
-## Existing PWA remains intact
+4. Enter the **SHA-1 certificate fingerprint** printed by the GitHub Actions step named `Print debug signing SHA-1` (or equivalent). The workflow must restore the same cached debug keystore on every run; do not rotate/delete that keystore after registering the fingerprint.
+5. Save the Android OAuth client. Do not paste a client secret into the app or into chat; Android OAuth clients do not use a client secret in the APK.
+6. In the OAuth consent screen, ensure the account is allowed as a test user while the app is in Testing mode.
+7. Enable Google Drive API. Enable Google Calendar API only if Calendar sync is wanted.
+8. Rebuild and install the APK after the Android OAuth client is saved.
 
-The PWA files in `app/src/main/assets/www/` are based on VYREN v6 and retain the existing storage keys. The native bridge is used only when the app is running inside this Android shell; normal Chrome/PWA operation continues to use browser speech services.
+The release application ID (without the `.debug` suffix) is `com.vyren.assistant`. If a separately signed release APK is created later, create a second Android OAuth client using that package name and the release signing certificate's SHA-1.
 
-The hosted URL is kept unchanged: `https://asanteosmond6-hue.github.io/Javis/jarvis.html`.
+The app requests only the Drive `drive.file` and Calendar `calendar.events` scopes. Drive sync creates/updates the VYREN data file; it does not request broad access to the user's entire Drive.
 
-## Rollback
+## Wake nickname and background operation
 
-The original v6 release ZIP and original Jarvis HTML backup are included in the top-level `release/` folder of the supplied bundle. Do not overwrite the GitHub Pages files until the native preview has been tested and the user explicitly chooses a deployment plan.
+1. Open VYREN → Settings → Voice.
+2. Set **Wake word** to a short, distinct nickname (for example `vyren`).
+3. Open Settings → Device access and tap **Start hands-free companion**.
+4. Allow microphone, notification, and “Display over other apps” permissions when Android asks.
+5. Leave the VYREN foreground-service notification active. Say the nickname followed by a command.
+6. To stop background listening, tap **Stop** in Device access or stop the service from its notification/system controls.
+
+Android and the speech-recognition provider control background microphone availability, battery optimisation, and offline language models. Some devices pause or terminate long-running recognition. If wake detection is unreliable, check that an offline English speech model is installed (if supported), allow VYREN unrestricted battery use, and keep its foreground notification enabled. No app can guarantee uninterrupted wake-word listening on every Android device.
+
+## Build
+
+From the repository root:
+
+```bash
+cd android
+gradle --no-daemon assembleDebug
+```
+
+APK output:
+
+`android/app/build/outputs/apk/debug/app-debug.apk`
+
+Recommended CI: Java 17, Gradle 8.9, Android compile SDK 35. The GitHub Actions workflow should print the debug keystore SHA-1 after restoring/creating the cached key and upload `app-debug.apk` as an artifact.
+
+## Important permissions and safety
+
+VYREN asks Android for microphone, overlay, contacts, calling, messaging, and notification permissions as needed. Sensitive actions such as placing a call or sending a message require spoken confirmation or handoff to the system app. Android may deny features on devices without telephony hardware. The companion's hands-free listener runs only while its visible foreground-service notification is active; it is not an invisible always-on recorder.

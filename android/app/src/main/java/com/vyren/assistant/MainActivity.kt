@@ -22,6 +22,10 @@ import androidx.webkit.WebViewAssetLoader
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.activity.result.IntentSenderRequest
+import com.google.android.gms.auth.api.identity.AuthorizationRequest
+import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.common.api.Scope
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
@@ -35,6 +39,29 @@ class MainActivity : ComponentActivity() {
     private var ttsReady = false
     private var recognizer: SpeechRecognizer? = null
     private var pendingVoiceStart = false
+    private var pendingGooglePurpose = "drive"
+    private var pendingFloatingWakeWord = "vyren"
+
+    private val googleAuthorizationLauncher = registerForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode != RESULT_OK) {
+            notifyJs("onNativeGoogleAuthorizationError", "Google permission was cancelled")
+            return@registerForActivityResult
+        }
+        try {
+            val authorization = Identity.getAuthorizationClient(this)
+                .getAuthorizationResultFromIntent(result.data)
+            val token = authorization.accessToken
+            if (token.isNullOrBlank()) {
+                notifyJs("onNativeGoogleAuthorizationError", "Google returned no access token")
+            } else {
+                notifyJs("onNativeGoogleAuthorization", token + "\n" + pendingGooglePurpose)
+            }
+        } catch (e: Exception) {
+            notifyJs("onNativeGoogleAuthorizationError", e.message ?: "Google authorization failed")
+        }
+    }
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -47,7 +74,7 @@ class MainActivity : ComponentActivity() {
     private val floatPermissionsLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { _ ->
-        launchFloatingService(ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+        launchFloatingService(ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED, pendingFloatingWakeWord)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -133,8 +160,54 @@ class MainActivity : ComponentActivity() {
 
     private var offlineFallbackLoaded = false
 
-    internal fun startFloatingFlow() {
+
+    internal fun requestGoogleAuthorization(scopeList: String, purpose: String) {
         runOnUiThread {
+            try {
+                val allowedScopes = setOf(
+                    "https://www.googleapis.com/auth/drive.file",
+                    "https://www.googleapis.com/auth/calendar.events"
+                )
+                val requested = scopeList.split(",", " ", "\n")
+                    .map { it.trim() }.filter { it in allowedScopes }.distinct()
+                if (requested.isEmpty()) {
+                    notifyJs("onNativeGoogleAuthorizationError", "No supported Google permission was requested")
+                    return@runOnUiThread
+                }
+                pendingGooglePurpose = if (purpose == "calendar") "calendar" else "drive"
+                val request = AuthorizationRequest.builder()
+                    .setRequestedScopes(requested.map { Scope(it) })
+                    .build()
+                Identity.getAuthorizationClient(this)
+                    .authorize(request)
+                    .addOnSuccessListener { authorization ->
+                        if (authorization.hasResolution()) {
+                            val pending = authorization.pendingIntent
+                            if (pending == null) {
+                                notifyJs("onNativeGoogleAuthorizationError", "Google did not provide a permission screen")
+                            } else {
+                                googleAuthorizationLauncher.launch(
+                                    IntentSenderRequest.Builder(pending.intentSender).build()
+                                )
+                            }
+                        } else {
+                            val token = authorization.accessToken
+                            if (token.isNullOrBlank()) notifyJs("onNativeGoogleAuthorizationError", "Google returned no access token")
+                            else notifyJs("onNativeGoogleAuthorization", token + "\n" + pendingGooglePurpose)
+                        }
+                    }
+                    .addOnFailureListener { error ->
+                        notifyJs("onNativeGoogleAuthorizationError", error.message ?: "Google authorization failed")
+                    }
+            } catch (e: Exception) {
+                notifyJs("onNativeGoogleAuthorizationError", e.message ?: "Could not start Google authorization")
+            }
+        }
+    }
+
+    internal fun startFloatingFlow(wakeWord: String) {
+        runOnUiThread {
+            pendingFloatingWakeWord = wakeWord.trim().ifBlank { "vyren" }
             if (!Settings.canDrawOverlays(this)) {
                 notifyJs("onFloatingStatus", "Allow \"Display over other apps\" for VYREN, then come back and tap Start again.")
                 try { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) } catch (_: Exception) {}
@@ -148,23 +221,30 @@ class MainActivity : ComponentActivity() {
             if (Build.VERSION.SDK_INT >= 33) wanted.add(Manifest.permission.POST_NOTIFICATIONS)
             val missing = wanted.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
             if (missing.isNotEmpty()) floatPermissionsLauncher.launch(missing.toTypedArray())
-            else launchFloatingService(true)
+            else launchFloatingService(true, pendingFloatingWakeWord)
         }
     }
 
-    private fun launchFloatingService(micGranted: Boolean) {
+    private fun launchFloatingService(micGranted: Boolean, wakeWord: String) {
         try {
-            ContextCompat.startForegroundService(this, Intent(this, OverlayService::class.java))
-            notifyJs("onFloatingStatus", if (micGranted) "Floating orb is ON. Press Home or open another app to see it." else "Floating orb is ON, but microphone is not allowed, so it can float and talk but not listen.")
+            val serviceIntent = Intent(this, OverlayService::class.java).putExtra("wake_word", wakeWord)
+            ContextCompat.startForegroundService(this, serviceIntent)
+            notifyJs("onFloatingStatus", if (micGranted) "VYREN is hovering and listening for ‘$wakeWord’. Keep the notification active; Android may pause listening under battery restrictions." else "VYREN is hovering, but microphone permission is off, so wake-word listening is unavailable.")
         } catch (e: Exception) {
-            notifyJs("onFloatingStatus", "Could not start the floating orb: " + (e.message ?: "unknown error"))
+            notifyJs("onFloatingStatus", "Could not start the hovering companion: " + (e.message ?: "unknown error"))
         }
+    }
+
+    internal fun updateWakeWord(wakeWord: String) {
+        val clean = wakeWord.trim().ifBlank { "vyren" }
+        getSharedPreferences("vyren_voice", MODE_PRIVATE).edit().putString("wake_word", clean).apply()
+        OverlayService.instance?.setWakeWord(clean)
     }
 
     internal fun stopFloatingFlow() {
         runOnUiThread {
             stopService(Intent(this, OverlayService::class.java))
-            notifyJs("onFloatingStatus", "Floating orb is OFF.")
+            notifyJs("onFloatingStatus", "VYREN companion is OFF.")
         }
     }
 

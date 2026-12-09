@@ -48,8 +48,8 @@ import kotlin.math.abs
 import kotlin.random.Random
 
 /**
- * Floating VYREN orb that lives above other apps while this foreground service runs.
- * It roams the screen, says hello now and then, listens when tapped, and opens apps by voice.
+ * VYREN's movable hovering robot companion. A foreground microphone service
+ * listens for the user's configurable wake nickname and then accepts a command.
  */
 class OverlayService : Service() {
     companion object {
@@ -77,6 +77,14 @@ class OverlayService : Service() {
     private var listening = false
     private var speaking = false
     private var muted = false
+    private var wakeWord = "vyren"
+    private var wakeModeEnabled = true
+    private var wakeMonitoring = false
+    private var commandCapture = false
+    private var wakeTriggered = false
+    private var resumeWakeAfterSpeech = false
+    private var wakeRetryMs = 900L
+    private var recognitionGeneration = 0
 
     private val roamTask = object : Runnable {
         override fun run() {
@@ -103,13 +111,20 @@ class OverlayService : Service() {
         instance = this
         try {
             val n = buildNotification()
-            if (Build.VERSION.SDK_INT >= 34) startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-            else startForeground(NOTIF_ID, n)
+            val micGranted = ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+            if (Build.VERSION.SDK_INT >= 34) {
+                val types = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or
+                    (if (micGranted) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
+                startForeground(NOTIF_ID, n, types)
+            } else if (Build.VERSION.SDK_INT >= 30 && micGranted) {
+                startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+            } else startForeground(NOTIF_ID, n)
         } catch (e: Exception) { stopSelf(); return }
 
         if (!Settings.canDrawOverlays(this)) { stopSelf(); return }
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         addOrb()
+        wakeWord = getSharedPreferences("vyren_voice", MODE_PRIVATE).getString("wake_word", "vyren") ?: "vyren"
         initSpeech()
         handler.postDelayed(roamTask, 15000)
         handler.postDelayed(pesterTask, Random.nextLong(90 * 1000L, 3 * 60000L))
@@ -120,6 +135,7 @@ class OverlayService : Service() {
             ACTION_STOP -> { stopSelf(); return START_NOT_STICKY }
             ACTION_MUTE -> { muted = !muted; refreshNotification() }
         }
+        intent?.getStringExtra("wake_word")?.let { setWakeWord(it) }
         return START_STICKY
     }
 
@@ -134,10 +150,22 @@ class OverlayService : Service() {
         super.onDestroy()
     }
 
+    internal fun setWakeWord(value: String) {
+        val clean = value.trim().lowercase(Locale.US).replace(Regex("\\s+"), " ").take(32)
+        if (clean.isBlank()) return
+        wakeWord = clean
+        getSharedPreferences("vyren_voice", MODE_PRIVATE).edit().putString("wake_word", clean).apply()
+        refreshNotification()
+        if (wakeModeEnabled && !speaking) {
+            stopRecognizer()
+            handler.postDelayed({ startWakeListening() }, 250)
+        }
+    }
+
     // ---------- orb window ----------
     private fun addOrb() {
         val dm = resources.displayMetrics
-        val size = (104 * dm.density).toInt()
+        val size = (128 * dm.density).toInt()
         lp = WindowManager.LayoutParams(
             size, size,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -225,73 +253,179 @@ class OverlayService : Service() {
                 tts?.language = Locale.US
                 tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) { handler.post { speaking = true; orb?.mode = 2 } }
-                    override fun onDone(utteranceId: String?) { handler.post { speaking = false; orb?.mode = if (listening) 1 else 0; if (listenAfterSpeech) { listenAfterSpeech = false; listen() } } }
+                    override fun onDone(utteranceId: String?) { handler.post {
+                        speaking = false
+                        orb?.mode = if (listening) 1 else 0
+                        if (listenAfterSpeech) { listenAfterSpeech = false; resumeWakeAfterSpeech = false; listen() }
+                        else if (resumeWakeAfterSpeech && wakeModeEnabled) { resumeWakeAfterSpeech = false; handler.postDelayed({ startWakeListening() }, 350) }
+                    } }
                     @Deprecated("Deprecated in Java")
-                    override fun onError(utteranceId: String?) { handler.post { speaking = false; orb?.mode = 0 } }
+                    override fun onError(utteranceId: String?) { handler.post {
+                        speaking = false; orb?.mode = 0
+                        if (wakeModeEnabled) handler.postDelayed({ startWakeListening() }, 700)
+                    } }
                 })
-                handler.post { say("I'm floating now. Tap me and try: open YouTube, call Mum, or tell me a joke.") }
+                handler.post { say("I'm here. Say $wakeWord whenever you need me.") }
             }
         }
     }
 
     private fun say(text: String, thenListen: Boolean = false) {
         if (!ttsReady) return
+        if (listening) stopRecognizer() // Never let the microphone transcribe VYREN's own reply.
         listenAfterSpeech = thenListen
+        resumeWakeAfterSpeech = !thenListen && wakeModeEnabled
         tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "vyren-" + UUID.randomUUID())
     }
 
     private fun onTap() {
         lastInteraction = SystemClock.elapsedRealtime()
         when {
-            speaking -> { tts?.stop(); speaking = false; orb?.mode = 0 }
-            listening -> { try { recognizer?.cancel() } catch (_: Exception) {}; listening = false; orb?.mode = 0 }
+            speaking -> { tts?.stop(); speaking = false; resumeWakeAfterSpeech = false; orb?.mode = 0; startWakeListening() }
             else -> listen()
         }
     }
 
+    private fun stopRecognizer() {
+        recognitionGeneration++
+        listening = false
+        wakeMonitoring = false
+        commandCapture = false
+        try { recognizer?.cancel() } catch (_: Exception) {}
+        try { recognizer?.destroy() } catch (_: Exception) {}
+        recognizer = null
+        orb?.mode = 0
+    }
+
+    private fun createRecognizer(): SpeechRecognizer? {
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) return null
+        return try {
+            if (Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(this))
+                SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
+            else SpeechRecognizer.createSpeechRecognizer(this)
+        } catch (_: Exception) { null }
+    }
+
+    private fun recognitionIntent(): Intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US")
+        putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+        putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+        putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
+        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1400L)
+        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 900L)
+    }
+
+    private fun startRecognition(forWakeWord: Boolean) {
+        if (ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            listening = false
+            orb?.mode = 0
+            return
+        }
+        stopRecognizer()
+        val sr = createRecognizer()
+        if (sr == null) {
+            if (forWakeWord) handler.postDelayed({ startWakeListening() }, 4000)
+            else say("No speech recognition service is installed.")
+            return
+        }
+        recognizer = sr
+        val generation = recognitionGeneration
+        wakeMonitoring = forWakeWord
+        commandCapture = !forWakeWord
+        wakeTriggered = false
+        sr.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) { if (generation != recognitionGeneration) return; listening = true; orb?.mode = 1 }
+            override fun onBeginningOfSpeech() {}
+            override fun onRmsChanged(rmsdB: Float) { if (rmsdB > 2f) orb?.flash() }
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onEndOfSpeech() {}
+            override fun onEvent(eventType: Int, params: Bundle?) {}
+            override fun onPartialResults(partialResults: Bundle?) {
+                if (generation != recognitionGeneration || !forWakeWord || wakeTriggered) return
+                val phrase = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                val command = commandAfterWakeWord(phrase)
+                // Trigger early only for a wake-word-only phrase; wait for final results before acting on a command.
+                if (command != null && command.isBlank()) handler.post { onWakeWordHeard("") }
+            }
+            override fun onError(error: Int) {
+                if (generation != recognitionGeneration) return
+                listening = false
+                try { recognizer?.destroy() } catch (_: Exception) {}
+                recognizer = null
+                orb?.mode = 0
+                if (forWakeWord && wakeModeEnabled) {
+                    val delay = wakeRetryMs
+                    wakeRetryMs = (wakeRetryMs * 1.6).toLong().coerceAtMost(6000L)
+                    handler.postDelayed({ startWakeListening() }, delay)
+                } else if (!forWakeWord && error != SpeechRecognizer.ERROR_CLIENT) {
+                    say(if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) "I need microphone permission." else "I didn't catch that. Say $wakeWord and try again.")
+                }
+            }
+            override fun onResults(results: Bundle?) {
+                if (generation != recognitionGeneration) return
+                listening = false
+                try { recognizer?.destroy() } catch (_: Exception) {}
+                recognizer = null
+                orb?.mode = 0
+                val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                if (forWakeWord) {
+                    val command = commandAfterWakeWord(spoken)
+                    if (command != null) onWakeWordHeard(command)
+                    else if (wakeModeEnabled) handler.postDelayed({ startWakeListening() }, 250)
+                } else if (spoken.isNotBlank()) {
+                    handleCommand(spoken)
+                } else {
+                    say("I didn't catch that.")
+                }
+            }
+        })
+        try {
+            listening = true
+            orb?.mode = 1
+            sr.startListening(recognitionIntent())
+        } catch (_: Exception) {
+            listening = false
+            try { sr.destroy() } catch (_: Exception) {}
+            recognizer = null
+            if (forWakeWord && wakeModeEnabled) handler.postDelayed({ startWakeListening() }, 1800)
+            else say("I couldn't start listening.")
+        }
+    }
+
+    private fun commandAfterWakeWord(spoken: String): String? {
+        if (spoken.isBlank()) return null
+        val escaped = Regex.escape(wakeWord)
+        val match = Regex("(?:^|\\b)(?:hey\\s+|okay?\\s+)?$escaped\\b[\\s,.:;!?-]*", RegexOption.IGNORE_CASE).find(spoken)
+            ?: return null
+        return spoken.substring(match.range.last + 1).trim().trimStart(',', '.', '!', '?', ':', ';')
+    }
+
+    private fun onWakeWordHeard(command: String) {
+        if (wakeTriggered) return
+        wakeTriggered = true
+        stopRecognizer()
+        wakeRetryMs = 900L
+        lastInteraction = SystemClock.elapsedRealtime()
+        orb?.flash()
+        if (command.isNotBlank()) handleCommand(command)
+        else say("I'm listening. Go ahead.", thenListen = true)
+    }
+
+    private fun startWakeListening() {
+        if (!wakeModeEnabled || speaking || isDestroyed) return
+        if (ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
+        startRecognition(true)
+    }
+
     private fun listen() {
         if (ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            say("I need microphone permission. Opening VYREN so you can allow it.")
+            say("I need microphone permission. Open VYREN and allow it in Android settings.")
             openVyren()
             return
         }
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) { say("No speech recognition service is installed."); return }
-        try {
-            tts?.stop()
-            recognizer?.destroy()
-            val sr = SpeechRecognizer.createSpeechRecognizer(this)
-            recognizer = sr
-            sr.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) { listening = true; orb?.mode = 1 }
-                override fun onBeginningOfSpeech() {}
-                override fun onRmsChanged(rmsdB: Float) {}
-                override fun onBufferReceived(buffer: ByteArray?) {}
-                override fun onEndOfSpeech() {}
-                override fun onEvent(eventType: Int, params: Bundle?) {}
-                override fun onPartialResults(partialResults: Bundle?) {}
-                override fun onError(error: Int) {
-                    listening = false; orb?.mode = 0
-                    if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) say("I didn't catch that.")
-                    else say("Speech recognition error $error.")
-                }
-                override fun onResults(results: Bundle?) {
-                    listening = false; orb?.mode = 0
-                    val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-                    if (spoken.isBlank()) say("I didn't catch that.") else handleCommand(spoken)
-                }
-            })
-            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US")
-                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-                putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
-            }
-            listening = true; orb?.mode = 1
-            sr.startListening(intent)
-        } catch (e: Exception) {
-            listening = false; orb?.mode = 0
-            say("I couldn't start listening.")
-        }
+        startRecognition(false)
     }
 
     // ---------- commands ----------
@@ -652,14 +786,14 @@ class OverlayService : Service() {
     // ---------- notification ----------
     private fun buildNotification(): Notification {
         val nm = getSystemService(NotificationManager::class.java)
-        if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(NotificationChannel(CHANNEL, "VYREN floating orb", NotificationManager.IMPORTANCE_LOW))
+        if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(NotificationChannel(CHANNEL, "VYREN hovering companion", NotificationManager.IMPORTANCE_LOW))
         val openPi = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
         val stopPi = PendingIntent.getService(this, 1, Intent(this, OverlayService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val mutePi = PendingIntent.getService(this, 2, Intent(this, OverlayService::class.java).setAction(ACTION_MUTE), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notify)
-            .setContentTitle("VYREN is floating")
-            .setContentText(if (muted) "Quiet mode: tap the orb to talk" else "Tap the orb to talk. Try: call Mum, open YouTube")
+            .setContentTitle("VYREN companion is active")
+            .setContentText(if (muted) "Quiet mode is on" else "Listening for ‘$wakeWord’ · tap the bot to speak")
             .setContentIntent(openPi)
             .addAction(0, if (muted) "Unmute" else "Quiet", mutePi)
             .addAction(0, "Stop", stopPi)

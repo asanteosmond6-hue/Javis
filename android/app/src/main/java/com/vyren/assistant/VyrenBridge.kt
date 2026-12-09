@@ -21,13 +21,20 @@ class VyrenBridge(private val activity: MainActivity) {
     fun stopVoiceInput() = activity.stopNativeVoiceInput()
 
     @JavascriptInterface
-    fun startFloating() = activity.startFloatingFlow()
+    fun startFloating(wakeWord: String) = activity.startFloatingFlow(wakeWord)
+
+    @JavascriptInterface
+    fun setWakeWord(wakeWord: String) = activity.updateWakeWord(wakeWord)
 
     @JavascriptInterface
     fun stopFloating() = activity.stopFloatingFlow()
 
     @JavascriptInterface
     fun isFloating(): Boolean = OverlayService.instance != null
+
+    @JavascriptInterface
+    fun authorizeGoogle(scopes: String, purpose: String) =
+        activity.requestGoogleAuthorization(scopes, purpose)
 
     @JavascriptInterface
     fun setAiConfig(provider: String, key: String, model: String) =

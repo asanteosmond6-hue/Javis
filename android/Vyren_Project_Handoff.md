@@ -298,3 +298,15 @@ current state, and then guide me through safe incremental improvements.
 Do not ask me to repeat information already in the handoff document. Do
 not expose or request passwords, OAuth client secrets, or private
 tokens.
+
+
+## 12. Native Google authorization update (v12 source)
+
+The Android WebView now routes Drive and Calendar authorization through Google Play services `AuthorizationClient` rather than the browser-only Google Identity Services token client. The Web Client ID remains only for the hosted browser/PWA path. Android builds require an Android OAuth client registered for the exact application ID and signing-certificate SHA-1. The debug application ID is `com.vyren.assistant.debug`; release is `com.vyren.assistant`. Keep the signing key stable across GitHub Actions builds. The app requests Drive `drive.file` and Calendar `calendar.events` scopes separately. Native authorization supplies short-lived access tokens; it does not provide a separate Google profile sign-in screen.
+
+
+## V14 final companion update (2026-12-09)
+
+The current Android source includes the realistic cyan-eyed hovering robot asset in both the in-app home screen and the movable overlay. The native overlay service now supports a configurable hands-free wake nickname, preferring Android's on-device speech recognizer when available and falling back to the device's configured recognition provider. The user must start the foreground companion service and grant microphone, notification, and overlay permissions. This is not a dedicated low-power hardware hotword engine; continuous operation depends on Android/provider and battery policies.
+
+Native Google authorization uses the Android authorization flow. The debug APK package is `com.vyren.assistant.debug` because Gradle applies `.debug` to the debug build. Register an Android OAuth client using that package name and the SHA-1 from the persistent GitHub Actions debug keystore. Keep the existing Web OAuth client for the hosted PWA only.
