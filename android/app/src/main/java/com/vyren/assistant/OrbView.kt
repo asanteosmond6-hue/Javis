@@ -55,10 +55,10 @@ class OrbView(context: Context) : View(context) {
 
         // Soft cyan hover glow beneath the companion.
         glowPaint.color = when (mode) {
-            1 -> 0x7740DFFF
-            2 -> 0x9950BFFF
-            else -> 0x4430BFFF
-        }
+    1 -> 0x7740DFFFL.toInt()
+    2 -> 0x9950BFFFL.toInt()
+    else -> 0x4430BFFFL.toInt()
+}
         glowPaint.setShadowLayer(min(w, h) * .12f, 0f, min(w, h) * .08f, glowPaint.color)
         canvas.drawOval(
             cx - size * .28f, cy + size * .34f,
