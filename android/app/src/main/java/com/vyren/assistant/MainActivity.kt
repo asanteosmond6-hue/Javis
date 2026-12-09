@@ -74,7 +74,7 @@ class MainActivity : ComponentActivity() {
     private fun googleErrorDetail(error: Exception): String {
         val api = error as? ApiException
         return if (api != null) {
-            "Google Play Services error ${api.statusCode}: ${api.status.statusMessage ?: api.message ?: "Authorization failed"}. Verify OAuth Android client package and SHA-1, enabled Drive/Calendar APIs, and test-user access."
+            "Google Play Services error ${api.statusCode}: ${api.message ?: "Authorization failed"}. Verify OAuth Android client package and SHA-1, enabled Drive/Calendar APIs, and test-user access."
         } else {
             "${error.javaClass.simpleName}: ${error.message ?: "Google authorization failed"}. Verify Google Play Services and OAuth Android client configuration."
         }
@@ -214,7 +214,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     .addOnFailureListener { error ->
-                        val detail = googleErrorDetail(error as? Exception ?: RuntimeException(error.message))
+                        val detail = googleErrorDetail(error)
                         android.util.Log.e("VYREN-Google", detail, error)
                         notifyJs("onNativeGoogleAuthorizationError", detail)
                     }
