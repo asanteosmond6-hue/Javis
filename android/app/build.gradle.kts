@@ -11,8 +11,8 @@ android {
         applicationId = "com.vyren.assistant"
         minSdk = 26
         targetSdk = 35
-        versionCode = 25
-        versionName = "19.7-bridge-fix"
+        versionCode = 26
+        versionName = "19.8-diag"
     }
 
     signingConfigs {

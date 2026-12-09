@@ -455,7 +455,14 @@ class OverlayService : Service() {
             if (Regex("^(yes|yeah|yep|yup|sure|ok|okay|go ahead|do it|please do|confirm|send it|call).*").matches(t)) { waiting(); return }
             if (Regex("^(no|nope|nah|cancel|stop|don't|do not|never mind).*").matches(t)) { say("Okay, cancelled."); return }
         }
-        if (tryLocalCommand(t)) return
+        try { android.widget.Toast.makeText(applicationContext, "VYREN heard: $t", android.widget.Toast.LENGTH_SHORT).show() } catch (_: Exception) {}
+        val handled = try { tryLocalCommand(t) } catch (e: Throwable) {
+            android.util.Log.e("VYREN-Cmd", "Command failed: $t", e)
+            val why = if (e is SecurityException) "Android blocked it. A permission is missing for that." else (e.message ?: e.javaClass.simpleName).take(90)
+            say("That command failed. $why")
+            true
+        }
+        if (handled) return
         askAi(raw)
     }
 
