@@ -285,7 +285,7 @@ class OverlayService : Service() {
     }
 
     private fun say(text: String, thenListen: Boolean = false) {
-        if (!ttsReady) return
+        if (!ttsReady) { try { android.widget.Toast.makeText(applicationContext, "VYREN: " + text, android.widget.Toast.LENGTH_LONG).show() } catch (_: Exception) {}; return }
         if (listening) stopRecognizer() // Never let the microphone transcribe VYREN's own reply.
         listenAfterSpeech = thenListen
         resumeWakeAfterSpeech = !thenListen && wakeModeEnabled
@@ -314,9 +314,7 @@ class OverlayService : Service() {
     private fun createRecognizer(): SpeechRecognizer? {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) return null
         return try {
-            if (Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(this))
-                SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
-            else SpeechRecognizer.createSpeechRecognizer(this)
+            SpeechRecognizer.createSpeechRecognizer(this)
         } catch (_: Exception) { null }
     }
 
@@ -325,7 +323,6 @@ class OverlayService : Service() {
         putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US")
         putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
         putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-        putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
         putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
         putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1400L)
         putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 900L)
@@ -374,7 +371,7 @@ class OverlayService : Service() {
                     wakeRetryMs = (wakeRetryMs * 1.6).toLong().coerceAtMost(6000L)
                     handler.postDelayed({ startWakeListening() }, delay)
                 } else if (!forWakeWord && error != SpeechRecognizer.ERROR_CLIENT) {
-                    say(if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) "I need microphone permission." else "I didn't catch that. Say $wakeWord and try again.")
+                    say(if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) "I need microphone permission." else "I didn't catch that. (speech error $error) Tap me and try again.")
                 }
             }
             override fun onResults(results: Bundle?) {
@@ -508,6 +505,8 @@ class OverlayService : Service() {
         if (t.contains("bluetooth")) { openSettingsScreen(Settings.ACTION_BLUETOOTH_SETTINGS, "Bluetooth settings, coming up."); return true }
         if (t.contains("brightness") || t.contains("display settings")) { openSettingsScreen(Settings.ACTION_DISPLAY_SETTINGS, "Display settings. Android keeps brightness to itself, so you do the sliding."); return true }
         if (t.contains("battery")) { say(batteryLine()); return true }
+        Regex("^(?:play|put on|start)(?: some| the)? (?:music|songs?|a song|something)$").find(t)?.let { playMusic(""); return true }
+        Regex("^play (?!.* on youtube$)(.+)$").find(t)?.let { playMusic(it.groupValues[1].trim()); return true }
         Regex("^play (.+?) on youtube$").find(t)?.let { openUrl("https://www.youtube.com/results?search_query=" + Uri.encode(it.groupValues[1]), "Searching YouTube for ${it.groupValues[1]}."); return true }
         Regex("^(?:search(?: for)?|google|look up) (.+)$").find(t)?.let { openUrl("https://www.google.com/search?q=" + Uri.encode(it.groupValues[1]), "Searching for ${it.groupValues[1]}."); return true }
         Regex("^(?:navigate to|directions to|take me to|where is) (.+)$").find(t)?.let { openUrl("geo:0,0?q=" + Uri.encode(it.groupValues[1]), "Finding ${it.groupValues[1]} on the map."); return true }
@@ -910,6 +909,37 @@ class OverlayService : Service() {
             try { startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             catch (e: Exception) { say("Android wouldn't let me open ${hit.first}.") }
         }, 900)
+    }
+
+    private fun playMusic(query: String) {
+        say(if (query.isBlank()) "Opening your music." else "Playing $query.")
+        handler.postDelayed({
+            try {
+                if (query.isBlank()) {
+                    startActivity(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MUSIC).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } else {
+                    val i = Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
+                        .putExtra(android.app.SearchManager.QUERY, query)
+                        .putExtra(android.provider.MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    if (i.resolveActivity(packageManager) != null) startActivity(i)
+                    else startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(query))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            } catch (e: Exception) {
+                try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(query.ifBlank { "music" }))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                catch (e2: Exception) { say("I couldn't find a music app.") }
+            }
+        }, 900)
+    }
+
+    /** Called from the in-app chat. Returns true when the text is a phone command the orb will now carry out. */
+    fun runFromApp(raw: String): Boolean {
+        val t = raw.lowercase(Locale.US).trim().trimEnd('.', '!', '?', ',')
+        val confirming = pending != null && Regex("^(yes|yeah|yep|yup|sure|ok|okay|go ahead|do it|confirm|no|nope|nah|cancel).*").matches(t)
+        val device = Regex("^(please )?(open|launch|start|run|call|ring|phone|dial|text|message|sms|send|play|put on|set|remind|timer|alarm|wake me|flashlight|torch|turn|volume|search|google|look up|navigate|directions|take me|where is|what time|what day|wifi|wi-fi|bluetooth|brightness|battery|dance|wander|roam|surprise|be quiet|unmute|stop floating)\\b.*").matches(t)
+        if (!confirming && !device) return false
+        handler.post { handleCommand(raw) }
+        return true
     }
 
     private fun openVyren() {

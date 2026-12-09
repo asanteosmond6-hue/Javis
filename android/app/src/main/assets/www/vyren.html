@@ -1041,6 +1041,8 @@ function runCommand(raw) {
     reply = "Standing by, sir."; setContinuous(false); stopListening();
   } else if (/^(?:hello|hi|hey|are you there|you there)/.test(L)) {
     reply = "At your service, sir.";
+  } else if (nativeAndroid && window.VyrenNative && typeof window.VyrenNative.deviceCommand === "function" && (() => { try { const r = window.VyrenNative.deviceCommand(cmd); if (r === "ok") { reply = ""; return true; } if (r === "orb_off" && /^(please\s+)?(open|launch|call|ring|dial|text|message|play|set|remind|timer|alarm|flashlight|torch|volume|navigate|directions)\b/i.test(cmd)) { reply = "I run phone commands through the floating orb. Turn the orb on first, then ask me again."; return true; } } catch (e) {} return false; })()) {
+    /* handled by the floating orb */
   } else {
     const localReply = localConversation(cmd);
     if (localReply) { reply = localReply; }
@@ -1173,10 +1175,11 @@ const LS_AI = "jarvis_ai"; // Keep the legacy key so existing provider settings 
 const AI_DEFAULT = { provider: "gemini", key: "", model: "gemini-flash-latest" };
 let aiBusy = false;
 window.__vyrenRuntimeKey = "";
+function fbKey() { try { return localStorage.getItem("vyren_key_fb") || ""; } catch (e) { return ""; } }
 function aiCfg() {
   try {
     const c = Object.assign({}, AI_DEFAULT, JSON.parse(localStorage.getItem(LS_AI) || "{}"));
-    if (nativeAndroid) c.key = window.__vyrenRuntimeKey || "";
+    if (nativeAndroid) c.key = window.__vyrenRuntimeKey || fbKey();
     return c;
   } catch (e) { return Object.assign({}, AI_DEFAULT, { key: nativeAndroid ? (window.__vyrenRuntimeKey || "") : "" }); }
 }
@@ -1190,6 +1193,10 @@ function loadAiUi() {
         window.VyrenNative.setAiConfig(legacyConfig.provider || nativeConfig.provider || "gemini", legacyKey, legacyConfig.model || nativeConfig.model || "");
         window.__vyrenRuntimeKey = legacyKey;
       } else window.__vyrenRuntimeKey = nativeConfig.key || "";
+      if (!window.__vyrenRuntimeKey && fbKey()) {
+        window.__vyrenRuntimeKey = fbKey();
+        try { window.VyrenNative.setAiConfig(nativeConfig.provider || "gemini", fbKey(), nativeConfig.model || ""); } catch (e) {}
+      }
       localStorage.setItem(LS_AI, JSON.stringify({provider:nativeConfig.provider,model:nativeConfig.model}));
     } catch(e) {}
   }
@@ -1211,6 +1218,7 @@ $("#aiSave").onclick = () => {
     if (nativeAndroid && window.VyrenNative && typeof window.VyrenNative.setAiConfig === "function") {
       window.VyrenNative.setAiConfig(provider, key, model);
       window.__vyrenRuntimeKey = key;
+      try { if (key) localStorage.setItem("vyren_key_fb", key); else localStorage.removeItem("vyren_key_fb"); } catch (e2) {}
       try { localStorage.setItem(LS_AI, JSON.stringify({ provider, model })); } catch (e2) {}
     } else {
       localStorage.setItem(LS_AI, JSON.stringify({ provider, key, model }));
@@ -1466,8 +1474,7 @@ log("sys", "VYREN core online. Say your wake nickname when the hands-free compan
 /* ===== VYREN v11: share AI settings with the floating orb ===== */
 (() => {
   if (!nativeAndroid || typeof window.VyrenNative.setAiConfig !== "function") return;
-  const sync = () => { try { const c = aiCfg(); window.VyrenNative.setAiConfig(c.provider || "gemini", c.key || "", c.model || ""); } catch (e) {} };
-  try { const c = JSON.parse(window.VyrenNative.getAiConfig()); window.__vyrenRuntimeKey = c.key || ""; } catch(e) {}
+  const sync = () => { try { const c = aiCfg(); if (c.key) window.VyrenNative.setAiConfig(c.provider || "gemini", c.key, c.model || ""); } catch (e) {} };
   $("#aiSave").addEventListener("click", () => setTimeout(sync, 50));
 })();
 })();

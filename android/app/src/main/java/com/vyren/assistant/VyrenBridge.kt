@@ -71,6 +71,14 @@ class VyrenBridge(private val activity: MainActivity) {
         }
     }
 
+    /** "ok" = orb is carrying it out, "no" = not a phone command, "orb_off" = orb is not running. */
+    @JavascriptInterface
+    fun deviceCommand(text: String): String {
+        if (!activity.isLocalAssetPage()) return "no"
+        val svc = OverlayService.instance ?: return "orb_off"
+        return if (svc.runFromApp(text)) "ok" else "no"
+    }
+
     @JavascriptInterface
     fun getAiConfig(): String =
         if (activity.isLocalAssetPage()) NativeAi.configJson(activity.applicationContext) else "{}"
