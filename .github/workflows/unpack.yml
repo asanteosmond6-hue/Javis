@@ -1,0 +1,22 @@
+name: Unpack
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack newest zip
+        run: |
+          Z=$(ls VYREN-*.zip | sort -V | tail -1)
+          echo "Unpacking $Z"
+          rm -rf android
+          unzip -o "$Z" 'android/*'
+          git rm -q --cached VYREN-*.zip || true
+          rm -f VYREN-*.zip
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add -A
+          git commit -m "Unpack $Z" || echo "nothing to commit"
+          git push
