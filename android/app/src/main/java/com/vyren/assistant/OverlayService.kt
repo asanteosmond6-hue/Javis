@@ -139,7 +139,8 @@ class OverlayService : Service() {private var serviceDestroyed = false
         return START_STICKY
     }
 
-    override fun onDestroy() {serviceDestroyed = true
+    override fun onDestroy() {
+        serviceDestroyed = true
         instance = null
         handler.removeCallbacksAndMessages(null)
         roamAnim?.cancel()
