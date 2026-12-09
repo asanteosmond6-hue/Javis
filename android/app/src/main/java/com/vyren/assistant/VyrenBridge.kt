@@ -37,6 +37,11 @@ class VyrenBridge(private val activity: MainActivity) {
         activity.requestGoogleAuthorization(scopes, purpose)
 
     @JavascriptInterface
-    fun setAiConfig(provider: String, key: String, model: String) =
-        NativeAi.save(activity.applicationContext, provider, key, model)
+    fun setAiConfig(provider: String, key: String, model: String) {
+        if (activity.isLocalAssetPage()) NativeAi.save(activity.applicationContext, provider, key, model)
+    }
+
+    @JavascriptInterface
+    fun getAiConfig(): String =
+        if (activity.isLocalAssetPage()) NativeAi.configJson(activity.applicationContext) else "{}"
 }

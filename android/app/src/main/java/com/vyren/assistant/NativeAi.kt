@@ -1,6 +1,14 @@
 package com.vyren.assistant
 
 import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -22,18 +30,71 @@ object NativeAi {
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    fun save(ctx: Context, provider: String, key: String, model: String) {
-        prefs(ctx).edit().putString("provider", provider).putString("key", key).putString("model", model).apply()
+    private const val KEY_ALIAS = "vyren_api_key_v1"
+
+    private fun encryptionKey(): SecretKey {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (store.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        generator.init(KeyGenParameterSpec.Builder(
+            KEY_ALIAS,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+        ).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setRandomizedEncryptionRequired(true)
+            .build())
+        return generator.generateKey()
     }
 
-    fun hasKey(ctx: Context): Boolean = !prefs(ctx).getString("key", "").isNullOrBlank()
+    private fun encrypt(value: String): String {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, encryptionKey())
+        val payload = cipher.iv + cipher.doFinal(value.toByteArray(Charsets.UTF_8))
+        return Base64.encodeToString(payload, Base64.NO_WRAP)
+    }
+
+    private fun decrypt(value: String): String {
+        val payload = Base64.decode(value, Base64.NO_WRAP)
+        require(payload.size > 12) { "Stored API key data is invalid" }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, encryptionKey(), GCMParameterSpec(128, payload.copyOfRange(0, 12)))
+        return String(cipher.doFinal(payload.copyOfRange(12, payload.size)), Charsets.UTF_8)
+    }
+
+    private fun readKey(ctx: Context): String {
+        val store = prefs(ctx)
+        val encrypted = store.getString("key_enc", null)
+        if (!encrypted.isNullOrBlank()) return try { decrypt(encrypted) } catch (_: Exception) { "" }
+        // One-time migration from the older plaintext preference; remove it immediately.
+        val legacy = store.getString("key", "").orEmpty()
+        if (legacy.isNotBlank()) try {
+            store.edit().putString("key_enc", encrypt(legacy)).remove("key").apply()
+            return legacy
+        } catch (_: Exception) { return "" }
+        return ""
+    }
+
+    fun save(ctx: Context, provider: String, key: String, model: String) {
+        val store = prefs(ctx)
+        val editor = store.edit().putString("provider", provider).putString("model", model).remove("key")
+        if (key.isBlank()) editor.remove("key_enc") else editor.putString("key_enc", encrypt(key))
+        editor.apply()
+    }
+
+    fun hasKey(ctx: Context): Boolean = readKey(ctx).isNotBlank()
+
+    fun configJson(ctx: Context): String = JSONObject()
+        .put("provider", prefs(ctx).getString("provider", "gemini"))
+        .put("key", readKey(ctx))
+        .put("model", prefs(ctx).getString("model", "gemini-flash-latest"))
+        .toString()
 
     private fun part(role: String, text: String): JSONObject =
         JSONObject().put("role", role).put("parts", JSONArray().put(JSONObject().put("text", text)))
 
     fun ask(ctx: Context, history: List<Pair<String, String>>, userText: String, extra: String): String {
         val p = prefs(ctx)
-        val key = p.getString("key", "") ?: ""
+        val key = readKey(ctx)
         if (key.isBlank()) throw IllegalStateException("No AI key saved")
         val provider = p.getString("provider", "gemini") ?: "gemini"
         var model = p.getString("model", "") ?: ""

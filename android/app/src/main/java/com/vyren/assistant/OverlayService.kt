@@ -23,6 +23,8 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
+import android.os.VibrationEffect
+import android.os.Vibrator
 import android.provider.AlarmClock
 import android.provider.ContactsContract
 import android.provider.Settings
@@ -51,7 +53,7 @@ import kotlin.random.Random
  * VYREN's movable hovering robot companion. A foreground microphone service
  * listens for the user's configurable wake nickname and then accepts a command.
  */
-class OverlayService : Service() {private var serviceDestroyed = false
+class OverlayService : Service() {
     companion object {
         @Volatile var instance: OverlayService? = null
         @Volatile var appVisible = false
@@ -71,6 +73,7 @@ class OverlayService : Service() {private var serviceDestroyed = false
     private var orb: OrbView? = null
     private lateinit var lp: WindowManager.LayoutParams
     private var roamAnim: ValueAnimator? = null
+    private var roamSequence = 0
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var recognizer: SpeechRecognizer? = null
@@ -140,7 +143,6 @@ class OverlayService : Service() {private var serviceDestroyed = false
     }
 
     override fun onDestroy() {
-        serviceDestroyed = true
         instance = null
         handler.removeCallbacksAndMessages(null)
         roamAnim?.cancel()
@@ -189,6 +191,7 @@ class OverlayService : Service() {private var serviceDestroyed = false
                     MotionEvent.ACTION_DOWN -> {
                         downX = e.rawX; downY = e.rawY; startX = lp.x; startY = lp.y
                         downTime = e.eventTime; moved = false
+                        roamSequence++
                         roamAnim?.cancel()
                     }
                     MotionEvent.ACTION_MOVE -> {
@@ -219,26 +222,90 @@ class OverlayService : Service() {private var serviceDestroyed = false
         try { orb?.let { wm.updateViewLayout(it, lp) } } catch (_: Exception) {}
     }
 
+    /** Fast, playful screen-crossing routine: left edge, upward dash, downward dash,
+     * a short laugh animation, then a settle into the upper-right corner. */
     private fun roam() {
         val view = orb ?: return
         if (appVisible || listening || speaking) return
         val dm = resources.displayMetrics
         val size = lp.width
-        val minX = (dm.widthPixels * 0.03f).toInt()
+        val minX = (dm.widthPixels * 0.025f).toInt()
         val maxX = dm.widthPixels - size - minX
-        val minY = (dm.heightPixels * 0.10f).toInt()
-        val maxY = dm.heightPixels - size - minY
+        val minY = (dm.heightPixels * 0.08f).toInt()
+        val maxY = dm.heightPixels - size - (dm.heightPixels * 0.10f).toInt()
         if (maxX <= minX || maxY <= minY) return
-        val sx = lp.x; val sy = lp.y
-        val tx = Random.nextInt(minX, maxX); val ty = Random.nextInt(minY, maxY)
+
+        val token = ++roamSequence
         roamAnim?.cancel()
+        val startX = lp.x.coerceIn(minX, maxX)
+        val startY = lp.y.coerceIn(minY, maxY)
+        // Three rapid dashes: touch the left edge, sweep right while rising,
+        // then sweep left while dropping. The endpoint touches the edge again.
+        val xs = intArrayOf(startX, minX, maxX, minX)
+        val ys = intArrayOf(startY, startY, minY, maxY)
+        var lastSegment = 0
+        roamAnim = ValueAnimator.ofFloat(0f, 3f).apply {
+            duration = 3000L
+            interpolator = android.view.animation.LinearInterpolator()
+            addUpdateListener { animation ->
+                if (token != roamSequence) return@addUpdateListener
+                val value = animation.animatedValue as Float
+                val segment = value.toInt().coerceIn(0, 2)
+                val fraction = (value - segment).coerceIn(0f, 1f)
+                lp.x = (xs[segment] + (xs[segment + 1] - xs[segment]) * fraction).toInt()
+                lp.y = (ys[segment] + (ys[segment + 1] - ys[segment]) * fraction).toInt()
+                updateOrb()
+                if (segment > lastSegment) {
+                    edgeImpact()
+                    view.flash()
+                    lastSegment = segment
+                }
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    if (token != roamSequence || orb !== view) return
+                    edgeImpact()
+                    view.flash()
+                    handler.postDelayed({
+                        if (token != roamSequence || orb !== view || appVisible) return@postDelayed
+                        view.laugh()
+                        handler.postDelayed({
+                            if (token != roamSequence || orb !== view || appVisible) return@postDelayed
+                            view.mode = 0
+                            animateToCorner(view, token, maxX, minY)
+                        }, 1050L)
+                    }, 350L)
+                }
+            })
+            start()
+        }
+    }
+
+    private fun edgeImpact() {
+        try {
+            val vibrator = getSystemService(VIBRATOR_SERVICE) as? Vibrator ?: return
+            if (!vibrator.hasVibrator()) return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 42, 35, 62), -1))
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(110L)
+            }
+        } catch (_: Exception) { }
+    }
+
+    private fun animateToCorner(view: OrbView, token: Int, targetX: Int, targetY: Int) {
+        if (token != roamSequence || orb !== view) return
+        val sx = lp.x
+        val sy = lp.y
         roamAnim = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 2600
+            duration = 620L
             interpolator = AccelerateDecelerateInterpolator()
             addUpdateListener {
-                val k = it.animatedValue as Float
-                lp.x = (sx + (tx - sx) * k).toInt()
-                lp.y = (sy + (ty - sy) * k).toInt()
+                if (token != roamSequence) return@addUpdateListener
+                val f = it.animatedValue as Float
+                lp.x = (sx + (targetX - sx) * f).toInt()
+                lp.y = (sy + (targetY - sy) * f).toInt()
                 updateOrb()
             }
             start()
@@ -415,7 +482,7 @@ class OverlayService : Service() {private var serviceDestroyed = false
     }
 
     private fun startWakeListening() {
-    if (!wakeModeEnabled || speaking || serviceDestroyed) return
+        if (!wakeModeEnabled || speaking || isDestroyed) return
         if (ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
         startRecognition(true)
     }

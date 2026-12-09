@@ -13,7 +13,7 @@ import android.view.animation.LinearInterpolator
 import kotlin.math.min
 import kotlin.math.sin
 
-/** VYREN's hovering robotic companion. mode: 0 idle, 1 listening, 2 speaking. */
+/** VYREN's hovering robotic companion. mode: 0 idle, 1 listening, 2 speaking, 3 playful laugh. */
 class OrbView(context: Context) : View(context) {
     @Volatile var mode = 0
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -36,6 +36,8 @@ class OrbView(context: Context) : View(context) {
 
     fun flash() { flashLevel = 1f }
 
+    fun laugh() { mode = 3; flash() }
+
     override fun onAttachedToWindow() { super.onAttachedToWindow(); animator.start() }
     override fun onDetachedFromWindow() { animator.cancel(); super.onDetachedFromWindow() }
 
@@ -45,20 +47,21 @@ class OrbView(context: Context) : View(context) {
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
         val t = SystemClock.uptimeMillis() / 1000f
-        val speed = when (mode) { 1 -> 7.5f; 2 -> 11f; else -> 1.8f }
-        val bob = sin(t * speed) * if (mode == 0) h * .035f else h * .065f
-        val pulse = if (mode == 0) .0f else .12f
+        val speed = when (mode) { 1 -> 9f; 2 -> 13f; 3 -> 16f; else -> 2.4f }
+        val bob = sin(t * speed) * when (mode) { 0 -> h * .035f; 3 -> h * .11f; else -> h * .065f }
+        val pulse = if (mode == 0) .025f else if (mode == 3) .19f else .12f
         val scale = 1f + sin(t * speed) * pulse + flashLevel * .06f
         val size = min(w, h) * .92f * scale
         val cx = w / 2f
         val cy = h / 2f + bob
 
-        // Soft cyan hover glow beneath the companion.
+        // Signature violet-purple hover glow beneath the companion.
         glowPaint.color = when (mode) {
-    1 -> 0x7740DFFFL.toInt()
-    2 -> 0x9950BFFFL.toInt()
-    else -> 0x4430BFFFL.toInt()
-}
+            1 -> 0x887A35FF
+            2 -> 0xAA9B55FF
+            3 -> 0xCCB04CFF
+            else -> 0x665B20CC
+        }
         glowPaint.setShadowLayer(min(w, h) * .12f, 0f, min(w, h) * .08f, glowPaint.color)
         canvas.drawOval(
             cx - size * .28f, cy + size * .34f,
@@ -68,7 +71,7 @@ class OrbView(context: Context) : View(context) {
 
         dest.set(cx - size / 2f, cy - size / 2f, cx + size / 2f, cy + size / 2f)
         canvas.save()
-        canvas.rotate(sin(t * 1.1f) * if (mode == 0) 1.5f else 2.5f, cx, cy)
+        canvas.rotate(sin(t * if (mode == 3) 5.5f else 1.6f) * if (mode == 0) 1.5f else if (mode == 3) 7f else 2.5f, cx, cy)
         paint.alpha = 255
         canvas.drawBitmap(bot, null, dest, paint)
         canvas.restore()

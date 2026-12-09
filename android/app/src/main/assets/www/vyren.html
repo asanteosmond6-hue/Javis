@@ -1055,11 +1055,27 @@ function restoreToken() {
 const LS_AI = "jarvis_ai"; // Keep the legacy key so existing provider settings survive the upgrade.
 const AI_DEFAULT = { provider: "gemini", key: "", model: "gemini-flash-latest" };
 let aiBusy = false;
+window.__vyrenRuntimeKey = "";
 function aiCfg() {
-  try { return Object.assign({}, AI_DEFAULT, JSON.parse(localStorage.getItem(LS_AI) || "{}")); }
-  catch (e) { return Object.assign({}, AI_DEFAULT); }
+  try {
+    const c = Object.assign({}, AI_DEFAULT, JSON.parse(localStorage.getItem(LS_AI) || "{}"));
+    if (nativeAndroid) c.key = window.__vyrenRuntimeKey || "";
+    return c;
+  } catch (e) { return Object.assign({}, AI_DEFAULT, { key: nativeAndroid ? (window.__vyrenRuntimeKey || "") : "" }); }
 }
 function loadAiUi() {
+  if (nativeAndroid && window.VyrenNative && typeof window.VyrenNative.getAiConfig === "function") {
+    try {
+      const nativeConfig = JSON.parse(window.VyrenNative.getAiConfig());
+      const legacyConfig = JSON.parse(localStorage.getItem(LS_AI) || "{}");
+      const legacyKey = legacyConfig.key || "";
+      if (!nativeConfig.key && legacyKey) {
+        window.VyrenNative.setAiConfig(legacyConfig.provider || nativeConfig.provider || "gemini", legacyKey, legacyConfig.model || nativeConfig.model || "");
+        window.__vyrenRuntimeKey = legacyKey;
+      } else window.__vyrenRuntimeKey = nativeConfig.key || "";
+      localStorage.setItem(LS_AI, JSON.stringify({provider:nativeConfig.provider,model:nativeConfig.model}));
+    } catch(e) {}
+  }
   const c = aiCfg();
   $("#aiProvider").value = c.provider;
   $("#aiKey").value = c.key;
@@ -1073,8 +1089,16 @@ $("#aiSave").onclick = () => {
   const key = $("#aiKey").value.trim();
   const model = $("#aiModel").value.trim();
   if (!model) return toast("Enter a model name first");
-  try { localStorage.setItem(LS_AI, JSON.stringify({ provider: $("#aiProvider").value, key, model })); }
-  catch (e) { return toast("Could not save settings in this browser"); }
+  try {
+    const provider = $("#aiProvider").value;
+    if (nativeAndroid && window.VyrenNative && typeof window.VyrenNative.setAiConfig === "function") {
+      window.VyrenNative.setAiConfig(provider, key, model);
+      window.__vyrenRuntimeKey = key;
+      localStorage.setItem(LS_AI, JSON.stringify({ provider, model }));
+    } else {
+      localStorage.setItem(LS_AI, JSON.stringify({ provider, key, model }));
+    }
+  } catch (e) { return toast("Could not save settings securely on this device"); }
   data.settings.shareAiContext = $("#aiContext").checked;
   saveLocal();
   $("#aiStatus").textContent = key ? "Settings saved on this device. Your key is not synced to Drive." : "Settings saved. Add an API key to enable open-ended AI replies.";
@@ -1322,7 +1346,7 @@ log("sys", "VYREN core online. Say your wake nickname when the hands-free compan
 (() => {
   if (!nativeAndroid || typeof window.VyrenNative.setAiConfig !== "function") return;
   const sync = () => { try { const c = aiCfg(); window.VyrenNative.setAiConfig(c.provider || "gemini", c.key || "", c.model || ""); } catch (e) {} };
-  sync();
+  try { const c = JSON.parse(window.VyrenNative.getAiConfig()); window.__vyrenRuntimeKey = c.key || ""; } catch(e) {}
   $("#aiSave").addEventListener("click", () => setTimeout(sync, 50));
 })();
 })();

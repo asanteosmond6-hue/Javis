@@ -26,6 +26,7 @@ import androidx.activity.result.IntentSenderRequest
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.Scope
+import com.google.android.gms.common.api.ApiException
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
@@ -46,7 +47,12 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
         if (result.resultCode != RESULT_OK) {
-            notifyJs("onNativeGoogleAuthorizationError", "Google permission was cancelled")
+            val detail = when (result.resultCode) {
+                RESULT_CANCELED -> "Google consent screen closed (RESULT_CANCELED). If you did not press Cancel, check the Android OAuth package name and signing SHA-1 for this build."
+                else -> "Google authorization activity returned result ${result.resultCode}. Check the Android OAuth client configuration."
+            }
+            android.util.Log.w("VYREN-Google", detail)
+            notifyJs("onNativeGoogleAuthorizationError", detail)
             return@registerForActivityResult
         }
         try {
@@ -59,7 +65,18 @@ class MainActivity : ComponentActivity() {
                 notifyJs("onNativeGoogleAuthorization", token + "\n" + pendingGooglePurpose)
             }
         } catch (e: Exception) {
-            notifyJs("onNativeGoogleAuthorizationError", e.message ?: "Google authorization failed")
+            val detail = googleErrorDetail(e)
+            android.util.Log.e("VYREN-Google", detail, e)
+            notifyJs("onNativeGoogleAuthorizationError", detail)
+        }
+    }
+
+    private fun googleErrorDetail(error: Exception): String {
+        val api = error as? ApiException
+        return if (api != null) {
+            "Google Play Services error ${api.statusCode}: ${api.status.statusMessage ?: api.message ?: "Authorization failed"}. Verify OAuth Android client package and SHA-1, enabled Drive/Calendar APIs, and test-user access."
+        } else {
+            "${error.javaClass.simpleName}: ${error.message ?: "Google authorization failed"}. Verify Google Play Services and OAuth Android client configuration."
         }
     }
 
@@ -197,10 +214,14 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     .addOnFailureListener { error ->
-                        notifyJs("onNativeGoogleAuthorizationError", error.message ?: "Google authorization failed")
+                        val detail = googleErrorDetail(error as? Exception ?: RuntimeException(error.message))
+                        android.util.Log.e("VYREN-Google", detail, error)
+                        notifyJs("onNativeGoogleAuthorizationError", detail)
                     }
             } catch (e: Exception) {
-                notifyJs("onNativeGoogleAuthorizationError", e.message ?: "Could not start Google authorization")
+                val detail = googleErrorDetail(e)
+                android.util.Log.e("VYREN-Google", detail, e)
+                notifyJs("onNativeGoogleAuthorizationError", detail)
             }
         }
     }
@@ -350,6 +371,9 @@ class MainActivity : ComponentActivity() {
     }
 
     internal fun stopNativeVoiceInput() { runOnUiThread { try { recognizer?.cancel() } catch (_: Exception) {} } }
+
+    internal fun isLocalAssetPage(): Boolean =
+        ::webView.isInitialized && (webView.url?.startsWith("https://appassets.androidplatform.net/assets/www/") == true)
 
     internal fun notifyJs(function: String, value: String? = null, rawNumber: Boolean = false) {
         runOnUiThread {
