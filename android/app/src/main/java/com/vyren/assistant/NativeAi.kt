@@ -47,6 +47,10 @@ object NativeAi {
         return generator.generateKey()
     }
 
+    private fun resetKeystoreKey() {
+        try { KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(KEY_ALIAS) } catch (_: Exception) {}
+    }
+
     private fun encrypt(value: String): String {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, encryptionKey())
@@ -65,7 +69,14 @@ object NativeAi {
     private fun readKey(ctx: Context): String {
         val store = prefs(ctx)
         val encrypted = store.getString("key_enc", null)
-        if (!encrypted.isNullOrBlank()) return try { decrypt(encrypted) } catch (_: Exception) { "" }
+        if (!encrypted.isNullOrBlank()) {
+            val dec = try { decrypt(encrypted) } catch (_: Exception) { "" }
+            if (dec.isNotBlank()) return dec
+        }
+        // Fallback for tablets whose hardware keystore is broken: key kept in the app's private storage.
+        val fb = store.getString("key_fb", null)
+        if (!fb.isNullOrBlank()) return try { String(Base64.decode(fb, Base64.NO_WRAP), Charsets.UTF_8) } catch (_: Exception) { "" }
+        if (!encrypted.isNullOrBlank()) return ""
         // One-time migration from the older plaintext preference; remove it immediately.
         val legacy = store.getString("key", "").orEmpty()
         if (legacy.isNotBlank()) try {
@@ -77,9 +88,17 @@ object NativeAi {
 
     fun save(ctx: Context, provider: String, key: String, model: String) {
         val store = prefs(ctx)
-        val editor = store.edit().putString("provider", provider).putString("model", model).remove("key")
-        if (key.isBlank()) editor.remove("key_enc") else editor.putString("key_enc", encrypt(key))
-        editor.apply()
+        store.edit().putString("provider", provider).putString("model", model).remove("key").apply()
+        if (key.isBlank()) { store.edit().remove("key_enc").remove("key_fb").apply(); return }
+        var enc: String? = null
+        try { enc = encrypt(key) } catch (_: Exception) {
+            resetKeystoreKey()
+            try { enc = encrypt(key) } catch (_: Exception) { enc = null }
+        }
+        val ed = store.edit()
+        if (enc != null) ed.putString("key_enc", enc).remove("key_fb")
+        else ed.remove("key_enc").putString("key_fb", Base64.encodeToString(key.toByteArray(Charsets.UTF_8), Base64.NO_WRAP))
+        ed.apply()
     }
 
     fun hasKey(ctx: Context): Boolean = readKey(ctx).isNotBlank()

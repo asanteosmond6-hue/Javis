@@ -11,8 +11,8 @@ android {
         applicationId = "com.vyren.assistant"
         minSdk = 26
         targetSdk = 35
-        versionCode = 21
-        versionName = "19.3-vee-purple"
+        versionCode = 22
+        versionName = "19.4-key-fix"
     }
 
     signingConfigs {
