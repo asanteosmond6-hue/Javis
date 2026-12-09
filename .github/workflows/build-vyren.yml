@@ -37,14 +37,14 @@ jobs:
         run: |
           cd android
           gradle --no-daemon assembleDebug
-
-      - name: Print signing fingerprint
+      - name: Print debug SHA-1
         run: |
           keytool -list -v \
             -keystore "$HOME/.android/debug.keystore" \
             -alias androiddebugkey \
             -storepass android \
             -keypass android
+      
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
