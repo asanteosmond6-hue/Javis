@@ -13,7 +13,7 @@ const FISH_TTS_URL = process.env.FISH_TTS_URL || 'https://api.fish.audio/v1/tts'
 
 // Brain: any OpenAI-style chat endpoint. Defaults to Groq.
 const GROQ_API_KEY = (process.env.GROQ_API_KEY || '').trim();
-const BRAIN_MODEL = (process.env.BRAIN_MODEL || 'llama-3.3-70b-versatile').trim();
+const BRAIN_MODEL = (process.env.BRAIN_MODEL || 'openai/gpt-oss-120b').trim();
 const BRAIN_URL = process.env.BRAIN_URL || 'https://api.groq.com/openai/v1/chat/completions';
 const SYSTEM_PROMPT = process.env.BRAIN_SYSTEM_PROMPT ||
   'You are A.R.V.E.N., a calm, sharp, loyal personal AI assistant. Address the user as "Sir". ' +
