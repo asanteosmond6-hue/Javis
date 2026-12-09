@@ -60,6 +60,18 @@ class VyrenBridge(private val activity: MainActivity) {
     }
 
     @JavascriptInterface
+    fun testAi(): String {
+        if (!activity.isLocalAssetPage()) return "Test skipped: not on the local app page."
+        val ctx = activity.applicationContext
+        if (!NativeAi.hasKey(ctx)) return "No key is stored. The save did not keep it."
+        return try {
+            "Key works. VYREN says: " + NativeAi.ask(ctx, emptyList(), "Reply with the single word ready.", "", false).take(80)
+        } catch (e: Exception) {
+            "Key test failed: " + (e.message ?: e.javaClass.simpleName).take(300)
+        }
+    }
+
+    @JavascriptInterface
     fun getAiConfig(): String =
         if (activity.isLocalAssetPage()) NativeAi.configJson(activity.applicationContext) else "{}"
 }

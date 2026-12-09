@@ -1211,15 +1211,19 @@ $("#aiSave").onclick = () => {
     if (nativeAndroid && window.VyrenNative && typeof window.VyrenNative.setAiConfig === "function") {
       window.VyrenNative.setAiConfig(provider, key, model);
       window.__vyrenRuntimeKey = key;
-      localStorage.setItem(LS_AI, JSON.stringify({ provider, model }));
+      try { localStorage.setItem(LS_AI, JSON.stringify({ provider, model })); } catch (e2) {}
     } else {
       localStorage.setItem(LS_AI, JSON.stringify({ provider, key, model }));
     }
-  } catch (e) { return toast("Could not save settings securely on this device"); }
+  } catch (e) { $("#aiStatus").textContent = "Save failed: " + (e && e.message ? e.message : e); return toast("Could not save: " + (e && e.message ? e.message : e)); }
   data.settings.shareAiContext = $("#aiContext").checked;
-  saveLocal();
+  try { saveLocal(); } catch (e3) {}
   $("#aiStatus").textContent = key ? "Settings saved on this device. Your key is not synced to Drive." : "Settings saved. Add an API key to enable open-ended AI replies.";
   toast("VYREN intelligence settings saved");
+  if (nativeAndroid && key && window.VyrenNative && typeof window.VyrenNative.testAi === "function") {
+    $("#aiStatus").textContent = "Testing your key...";
+    setTimeout(() => { try { $("#aiStatus").textContent = window.VyrenNative.testAi(); } catch (e) { $("#aiStatus").textContent = "Test could not run: " + e; } }, 80);
+  }
 };
 
 function relevantAiContext(query) {
