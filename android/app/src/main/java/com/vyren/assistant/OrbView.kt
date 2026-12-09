@@ -57,10 +57,10 @@ class OrbView(context: Context) : View(context) {
 
         // Signature violet-purple hover glow beneath the companion.
         glowPaint.color = when (mode) {
-            1 -> 0x887A35FF
-            2 -> 0xAA9B55FF
-            3 -> 0xCCB04CFF
-            else -> 0x665B20CC
+            1 -> 0x887A35FF.toInt()
+            2 -> 0xAA9B55FF.toInt()
+            3 -> 0xCCB04CFF.toInt()
+            else -> 0x665B20CC.toInt()
         }
         glowPaint.setShadowLayer(min(w, h) * .12f, 0f, min(w, h) * .08f, glowPaint.color)
         canvas.drawOval(
