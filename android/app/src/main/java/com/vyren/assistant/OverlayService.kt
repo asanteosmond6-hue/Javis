@@ -414,7 +414,7 @@ class OverlayService : Service() {
     }
 
     private fun startWakeListening() {
-        if (!wakeModeEnabled || speaking || isDestroyed) return
+    if (!wakeModeEnabled || speaking || serviceDestroyed) return
         if (ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
         startRecognition(true)
     }
