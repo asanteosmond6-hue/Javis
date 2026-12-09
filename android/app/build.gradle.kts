@@ -11,8 +11,17 @@ android {
         applicationId = "com.vyren.assistant"
         minSdk = 26
         targetSdk = 35
-        versionCode = 18
-        versionName = "19.0-mechanical-reactor"
+        versionCode = 21
+        versionName = "19.3-vee-purple"
+    }
+
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("vyren-debug.keystore")
+            storePassword = "vyrendebug"
+            keyAlias = "vyrendebug"
+            keyPassword = "vyrendebug"
+        }
     }
 
     buildTypes {

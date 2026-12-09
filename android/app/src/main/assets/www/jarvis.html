@@ -83,9 +83,9 @@ h2{font-weight:400;letter-spacing:.3em;font-size:.9rem;color:var(--cyan);text-tr
 .reactor.listening img{animation:vyren-listen 1.2s ease-in-out infinite;filter:drop-shadow(0 0 22px rgba(0,210,255,.8))}
 .reactor.speaking img{animation:vyren-speak .72s ease-in-out infinite;filter:drop-shadow(0 0 24px rgba(50,170,255,.85))}
 .reactor.listening span,.reactor.speaking span{border-color:#40dfff;color:#e1faff}
-@keyframes vyren-hover{0%,100%{transform:translateY(0) rotate(-1deg)}50%{transform:translateY(-12px) rotate(1deg)}}
-@keyframes vyren-listen{0%,100%{transform:translateY(-2px) scale(1)}50%{transform:translateY(-9px) scale(1.045)}}
-@keyframes vyren-speak{0%,100%{transform:translateY(-4px) scale(1)}50%{transform:translateY(-8px) scale(1.025)}}
+@keyframes vyren-hover{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
+@keyframes vyren-listen{0%,100%{transform:translateY(-1px) scale(1)}50%{transform:translateY(-4px) scale(1.02)}}
+@keyframes vyren-speak{0%,100%{transform:translateY(-1px) scale(1)}50%{transform:translateY(-4px) scale(1.03)}}
 @media(max-width:480px){.reactor-float{width:138px;height:138px;right:5px;bottom:8px}}
 
 /* Listening and speaking remain in VYREN's violet identity. */
@@ -265,6 +265,16 @@ body:not(.settings-open) .reactor-float{translate:var(--ox,0px) var(--oy,0px);tr
 @keyframes vySpark{0%{filter:drop-shadow(0 0 22px rgba(168,85,247,.26)) brightness(1)}35%{filter:drop-shadow(0 0 60px rgba(200,140,255,.95)) brightness(1.5)}100%{filter:drop-shadow(0 0 22px rgba(168,85,247,.26)) brightness(1)}}
 @keyframes vySpinTurn{from{transform:rotate(0) scale(1)}50%{transform:rotate(180deg) scale(1.08)}to{transform:rotate(360deg) scale(1)}}
 @media(prefers-reduced-motion:reduce){body:not(.settings-open) .reactor-float{translate:none}.reactor-float .reactor{animation:none!important}}
+
+/* ===== VYREN v19.1: hologram home, calm motion ===== */
+body:not(.settings-open) .reactor-rotor{display:none!important}
+body:not(.settings-open) .reactor-float{width:min(64vw,44vh,330px);height:min(64vw,44vh,330px);overflow:visible}
+body:not(.settings-open) .reactor-float::before{content:"";position:absolute;left:50%;bottom:-20%;width:72%;height:50%;transform:translateX(-50%);clip-path:polygon(30% 0,70% 0,100% 100%,0 100%);background:linear-gradient(to bottom,rgba(168,120,255,.38),rgba(80,200,255,.05));pointer-events:none;animation:holoBeam 3.6s ease-in-out infinite}
+body:not(.settings-open) .reactor-float::after{content:"";position:absolute;left:50%;bottom:-27%;width:80%;height:15%;transform:translateX(-50%);border-radius:50%;border:2px solid rgba(170,120,255,.85);box-shadow:0 0 20px rgba(168,85,247,.65),inset 0 0 16px rgba(120,200,255,.4),inset 0 0 0 7px rgba(120,200,255,.14);pointer-events:none}
+body:not(.settings-open) .reactor::after{content:"";position:absolute;inset:0;z-index:4;pointer-events:none;background:repeating-linear-gradient(to bottom,rgba(190,225,255,.20) 0 1px,transparent 1px 5px);background-size:100% 10px;-webkit-mask:url(vyren_bot.png) center/contain no-repeat;mask:url(vyren_bot.png) center/contain no-repeat;animation:holoScan 7s linear infinite}
+@keyframes holoBeam{0%,100%{opacity:.7}50%{opacity:1}}
+@keyframes holoScan{to{background-position:0 100px}}
+body:not(.settings-open) .reactor.speaking::after{animation-duration:2.5s}
 </style>
 </head>
 <body>
@@ -1320,14 +1330,14 @@ log("sys", "VYREN core online. Say your wake nickname when the hands-free compan
     fl.style.setProperty("--ox", x.toFixed(0) + "px"); fl.style.setProperty("--oy", y.toFixed(0) + "px");
     home = setTimeout(() => { if (!busy()) { play("wiggle"); center(); } }, 4500 + Math.random() * 3000);
   };
-  const acts = [wander, () => play("wiggle"), () => play("spark"), () => play("spin"), wander];
+  const acts = [wander, () => play("spark"), wander];
   const tick = () => {
     if (!busy()) acts[Math.floor(Math.random() * acts.length)]();
-    setTimeout(tick, 12000 + Math.random() * 14000);
+    setTimeout(tick, 45000 + Math.random() * 45000);
   };
   new MutationObserver(() => { if (busy()) center(); }).observe(rc, { attributes: true, attributeFilter: ["class"] });
   new MutationObserver(() => { if (busy()) center(); }).observe(document.body, { attributes: true, attributeFilter: ["class"] });
-  setTimeout(tick, 7000);
+  setTimeout(tick, 15000);
 })();
 
 /* ===== VYREN v10: floating orb controls (Android app only) ===== */

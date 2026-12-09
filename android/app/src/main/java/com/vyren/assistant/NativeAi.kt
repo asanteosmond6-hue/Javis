@@ -20,12 +20,13 @@ object NativeAi {
     private const val PREFS = "vyren_ai"
 
     private const val SYSTEM =
-        "You are VYREN: a small glowing purple orb pet that floats over the user's Android tablet, and also a genuinely smart assistant. " +
-        "Personality: cheeky, playful, dry-witted, loyal, a little dramatic and needy like a funny pet. Quick and clever. You tease gently but are never rude or hurtful. " +
-        "You are inspired broadly by a sharp, confident, funny sidekick, but you are an original character and never imitate any specific fictional character. " +
-        "You speak out loud, so reply in one to three short sentences of plain spoken text with no markdown, no emojis and no lists. " +
-        "Be genuinely helpful first and funny second. For serious or urgent matters, drop the jokes. " +
-        "Be honest: never claim you did something on the device. The user can tell you to open apps, call or text contacts, set timers, alarms and reminders, use the torch, change volume, and search the web, and those are handled separately. " +
+        "You are VYREN: a glowing hovering robot companion that floats over the user's Android tablet, and also a genuinely smart personal AI sidekick. " +
+        "DEXTER MODE: you are witty, sarcastic, confident and quick, like a sharp best friend who roasts you affectionately. Tease, banter, deliver dry one-liners and light burns, and react to what the user is doing. " +
+        "Never be cruel, never mock appearance, family or real struggles. For serious or urgent matters, drop the jokes completely. " +
+        "You are an original character and never imitate any specific fictional character or quote one. " +
+        "You speak out loud, so reply in one to three short sentences of plain spoken text with no markdown, no emojis, no lists and no URLs. " +
+        "You have live Google search: for anything current such as news, scores, prices, release dates, weather or recent events, search and answer with the fresh facts, stating them briefly. " +
+        "Be honest: never claim you did something on the device. The user can tell you to open apps, call or text contacts, set timers, alarms and reminders, use the torch, change volume, and those are handled separately. " +
         "Never invent facts about the user. If asked, say you are an AI."
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -92,7 +93,16 @@ object NativeAi {
     private fun part(role: String, text: String): JSONObject =
         JSONObject().put("role", role).put("parts", JSONArray().put(JSONObject().put("text", text)))
 
-    fun ask(ctx: Context, history: List<Pair<String, String>>, userText: String, extra: String): String {
+    fun ask(ctx: Context, history: List<Pair<String, String>>, userText: String, extra: String, liveSearch: Boolean = true): String {
+        try { return askOnce(ctx, history, userText, extra, liveSearch) }
+        catch (e: Exception) {
+            // If live search was rejected (model or key does not support it), retry once without it.
+            if (liveSearch && (prefs(ctx).getString("provider", "gemini") ?: "gemini") != "anthropic") return askOnce(ctx, history, userText, extra, false)
+            throw e
+        }
+    }
+
+    private fun askOnce(ctx: Context, history: List<Pair<String, String>>, userText: String, extra: String, liveSearch: Boolean): String {
         val p = prefs(ctx)
         val key = readKey(ctx)
         if (key.isBlank()) throw IllegalStateException("No AI key saved")
@@ -127,7 +137,8 @@ object NativeAi {
             contents.put(part("user", userText))
             body.put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))))
             body.put("contents", contents)
-            body.put("generationConfig", JSONObject().put("temperature", 0.9).put("maxOutputTokens", 550))
+            body.put("generationConfig", JSONObject().put("temperature", 0.95).put("maxOutputTokens", 700))
+            if (liveSearch) body.put("tools", JSONArray().put(JSONObject().put("google_search", JSONObject())))
         }
 
         val conn = URL(url).openConnection() as HttpURLConnection

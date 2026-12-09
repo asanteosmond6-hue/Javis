@@ -7,6 +7,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
@@ -92,13 +93,13 @@ class OverlayService : Service() {
     private val roamTask = object : Runnable {
         override fun run() {
             roam()
-            handler.postDelayed(this, Random.nextLong(20000, 45000))
+            handler.postDelayed(this, Random.nextLong(50000, 100000))
         }
     }
     private val pesterTask = object : Runnable {
         override fun run() {
             pester()
-            handler.postDelayed(this, Random.nextLong(2 * 60000L, 5 * 60000L))
+            handler.postDelayed(this, Random.nextLong(90 * 1000L, 4 * 60000L))
         }
     }
     private val history = ArrayList<Pair<String, String>>()
@@ -224,95 +225,35 @@ class OverlayService : Service() {
         try { orb?.let { wm.updateViewLayout(it, lp) } } catch (_: Exception) {}
     }
 
-    /** Fast, playful screen-crossing routine: left edge, upward dash, downward dash,
-     * a short laugh animation, then a settle into the upper-right corner. */
+    /** Gentle, occasional glide to a new resting spot. No dashing, no edge hits, no vibration. */
     private fun roam() {
         val view = orb ?: return
         if (appVisible || listening || speaking) return
         val dm = resources.displayMetrics
         val size = lp.width
-        val minX = (dm.widthPixels * 0.025f).toInt()
+        val minX = (dm.widthPixels * 0.06f).toInt()
         val maxX = dm.widthPixels - size - minX
-        val minY = (dm.heightPixels * 0.08f).toInt()
-        val maxY = dm.heightPixels - size - (dm.heightPixels * 0.10f).toInt()
+        val minY = (dm.heightPixels * 0.12f).toInt()
+        val maxY = dm.heightPixels - size - (dm.heightPixels * 0.14f).toInt()
         if (maxX <= minX || maxY <= minY) return
-
         val token = ++roamSequence
         roamAnim?.cancel()
-        val startX = lp.x.coerceIn(minX, maxX)
-        val startY = lp.y.coerceIn(minY, maxY)
-        // Three rapid dashes: touch the left edge, sweep right while rising,
-        // then sweep left while dropping. The endpoint touches the edge again.
-        val xs = intArrayOf(startX, minX, maxX, minX)
-        val ys = intArrayOf(startY, startY, minY, maxY)
-        var lastSegment = 0
-        roamAnim = ValueAnimator.ofFloat(0f, 3f).apply {
-            duration = 3000L
-            interpolator = android.view.animation.LinearInterpolator()
-            addUpdateListener { animation ->
-                if (token != roamSequence) return@addUpdateListener
-                val value = animation.animatedValue as Float
-                val segment = value.toInt().coerceIn(0, 2)
-                val fraction = (value - segment).coerceIn(0f, 1f)
-                lp.x = (xs[segment] + (xs[segment + 1] - xs[segment]) * fraction).toInt()
-                lp.y = (ys[segment] + (ys[segment + 1] - ys[segment]) * fraction).toInt()
-                updateOrb()
-                if (segment > lastSegment) {
-                    edgeImpact()
-                    view.flash()
-                    lastSegment = segment
-                }
-            }
-            addListener(object : android.animation.AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: android.animation.Animator) {
-                    if (token != roamSequence || orb !== view) return
-                    edgeImpact()
-                    view.flash()
-                    handler.postDelayed({
-                        if (token != roamSequence || orb !== view || appVisible) return@postDelayed
-                        view.laugh()
-                        handler.postDelayed({
-                            if (token != roamSequence || orb !== view || appVisible) return@postDelayed
-                            view.mode = 0
-                            animateToCorner(view, token, maxX, minY)
-                        }, 1050L)
-                    }, 350L)
-                }
-            })
-            start()
-        }
-    }
-
-    private fun edgeImpact() {
-        try {
-            val vibrator = getSystemService(VIBRATOR_SERVICE) as? Vibrator ?: return
-            if (!vibrator.hasVibrator()) return
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 42, 35, 62), -1))
-            } else {
-                @Suppress("DEPRECATION")
-                vibrator.vibrate(110L)
-            }
-        } catch (_: Exception) { }
-    }
-
-    private fun animateToCorner(view: OrbView, token: Int, targetX: Int, targetY: Int) {
-        if (token != roamSequence || orb !== view) return
         val sx = lp.x
         val sy = lp.y
+        val tx = Random.nextInt(minX, maxX)
+        val ty = Random.nextInt(minY, maxY)
         roamAnim = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 620L
+            duration = 4200L
             interpolator = AccelerateDecelerateInterpolator()
             addUpdateListener {
-                if (token != roamSequence) return@addUpdateListener
+                if (token != roamSequence || orb !== view) return@addUpdateListener
                 val f = it.animatedValue as Float
-                lp.x = (sx + (targetX - sx) * f).toInt()
-                lp.y = (sy + (targetY - sy) * f).toInt()
+                lp.x = (sx + (tx - sx) * f).toInt()
+                lp.y = (sy + (ty - sy) * f).toInt()
                 updateOrb()
             }
             start()
         }
-        view.flash()
     }
 
     // ---------- speech ----------
@@ -570,6 +511,7 @@ class OverlayService : Service() {
         if (t.contains("quiet") || t.contains("be silent") || t.contains("shut up") || t.contains("stop talking")) { muted = true; refreshNotification(); say("Fine. Sulking silently. Tap me when you miss me."); return true }
         if (t.contains("dance") || t.contains("wander") || t.contains("roam") || t.contains("move around")) { say("Fine. A little exercise."); roam(); return true }
         if (t.contains("stop floating") || t.contains("turn yourself off") || t == "exit") { say("Switching off. I'll be in the dark, alone, thinking about what you said."); handler.postDelayed({ stopSelf() }, 3500); return true }
+        if (t.contains("surprise")) { surprise(); return true }
         if (!NativeAi.hasKey(this)) {
             if (t.contains("joke") || t.contains("make me laugh")) { say(jokes.random()); return true }
             if (t == "hello" || t == "hi" || t == "hey") { say(pesterLines().random()); return true }
@@ -579,10 +521,97 @@ class OverlayService : Service() {
         return false
     }
 
+    // ---------- Dexter mode: app awareness ----------
+    private var trackedApp = ""
+    private var trackedLabel = ""
+    private var trackedSince = SystemClock.elapsedRealtime()
+    private var lastAppComment = 0L
+
+    @Suppress("DEPRECATION")
+    private fun foregroundPackage(): String {
+        return try {
+            val ops = getSystemService(Context.APP_OPS_SERVICE) as android.app.AppOpsManager
+            if (ops.checkOpNoThrow("android:get_usage_stats", android.os.Process.myUid(), packageName) != android.app.AppOpsManager.MODE_ALLOWED) return ""
+            val um = getSystemService(Context.USAGE_STATS_SERVICE) as android.app.usage.UsageStatsManager
+            val end = System.currentTimeMillis()
+            val ev = um.queryEvents(end - 10 * 60_000L, end)
+            val e = android.app.usage.UsageEvents.Event()
+            var top = ""; var latest = 0L
+            while (ev.hasNextEvent()) {
+                ev.getNextEvent(e)
+                if (e.eventType == android.app.usage.UsageEvents.Event.MOVE_TO_FOREGROUND && e.timeStamp >= latest) { latest = e.timeStamp; top = e.packageName ?: "" }
+            }
+            top
+        } catch (_: Exception) { "" }
+    }
+
+    /** Updates the tracked app and returns (label, minutesInIt), or null if unknown or it is VYREN itself or a launcher. */
+    private fun appSnapshot(): Pair<String, Int>? {
+        val pkg = foregroundPackage()
+        if (pkg.isBlank() || pkg == packageName) return null
+        if (pkg != trackedApp) {
+            trackedApp = pkg
+            trackedSince = SystemClock.elapsedRealtime()
+            trackedLabel = try { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString() } catch (_: Exception) { pkg }
+        }
+        if (pkg.contains("launcher", true) || pkg.contains("systemui", true)) return null
+        val mins = ((SystemClock.elapsedRealtime() - trackedSince) / 60000L).toInt()
+        return Pair(trackedLabel, mins)
+    }
+
+    private fun appRemark(label: String, mins: Int): String {
+        val l = label.lowercase()
+        return when {
+            l.contains("youtube") -> listOf("You have been on YouTube for $mins minutes. The algorithm sends its regards.", "$mins minutes of YouTube. Impressive commitment. Shall I log it as research?").random()
+            l.contains("tiktok") -> "$mins minutes of TikTok. Your thumb deserves a medal and a rest."
+            l.contains("instagram") || l.contains("facebook") || l.contains("snapchat") -> "$mins minutes scrolling $label. Anyone interesting, or just vibes?"
+            l.contains("whatsapp") || l.contains("telegram") || l.contains("messenger") -> "Still chatting on $label? Say hi to them from me. Tell them I am better looking."
+            l.contains("chrome") || l.contains("browser") || l.contains("firefox") -> "$mins minutes in the browser. I hope that is research and not a rabbit hole."
+            l.contains("netflix") || l.contains("prime") || l.contains("video") -> "$mins minutes of watching. Just one more episode, right? Sure."
+            l.contains("game") || l.contains("pubg") || l.contains("fortnite") || l.contains("roblox") || l.contains("minecraft") || l.contains("fifa") || l.contains("efootball") -> "$mins minutes of gaming. Go on then, but I am judging your aim."
+            else -> "$mins minutes in $label. I am not saying you have a problem. I am just keeping score."
+        }
+    }
+
+    // ---------- Surprise me ----------
+    private fun surprise() {
+        orb?.flash(); roam()
+        val kinds = listOf(
+            "Roast the user in one affectionate, witty sentence about spending their day talking to a floating robot.",
+            "Tell the user a genuinely surprising true fact from today's news, using live search, in one or two sentences.",
+            "Give the user a short clever riddle, then wait. Do not reveal the answer.",
+            "Give the user a ridiculous but harmless dare they can do in the next minute, delivered with confidence.",
+            "Tell the user one tiny, odd, true piece of trivia that most people do not know, in one or two sentences.",
+            "Make up a two-sentence mini story starring the user as a legendary hero and yourself as the loyal robot sidekick."
+        )
+        if (!NativeAi.hasKey(this)) {
+            say(listOf(
+                "Surprise! I have no AI key yet, so here is the secret: I am just a very expensive night light.",
+                "Surprise! Did you know octopuses have three hearts? I have none and I still care more than your ex.",
+                "Surprise! Dare time. Stand up, spin once, sit down, and pretend nothing happened."
+            ).random())
+            return
+        }
+        if (busyAi) { say("Hold on, I am still plotting your last surprise."); return }
+        busyAi = true
+        val ctx = deviceContext()
+        val kind = kinds.random()
+        Thread {
+            val result = runCatching { NativeAi.ask(applicationContext, emptyList(), "SURPRISE MODE. " + kind + " Start with the word Surprise.", ctx) }
+            handler.post {
+                busyAi = false
+                result.onSuccess { say(cleanForSpeech(it)); orb?.flash() }
+                    .onFailure { say("Surprise! My brain hiccuped, so the surprise is that I failed. Ask again.") }
+            }
+        }.start()
+    }
+
     // ---------- AI brain ----------
     private fun deviceContext(): String {
         val now = SimpleDateFormat("EEEE h:mm a", Locale.US).format(Date())
-        return "It is $now. " + batteryLine()
+        val app = appSnapshot()
+        val appLine = if (app != null) " The user is currently in the app ${app.first} and has been for ${app.second} minutes." else ""
+        return "It is $now. " + batteryLine() + appLine
     }
 
     private fun cleanForSpeech(s: String) = s.replace(Regex("[*#`_~]"), "").replace(Regex("\\s+"), " ").trim()
@@ -615,7 +644,7 @@ class OverlayService : Service() {
         val context = deviceContext()
         Thread {
             val result = runCatching {
-                NativeAi.ask(applicationContext, emptyList(), "Say one short, funny, unprompted remark to your owner, like a needy cheeky pet orb who just wants attention. One sentence only.", context)
+                NativeAi.ask(applicationContext, emptyList(), "Say one short, sarcastic, funny unprompted remark to your owner. If the context says which app they are in, tease them about it. If useful and current, you may mention one fresh fact using live search. One sentence only.", context)
             }
             handler.post {
                 busyAi = false
@@ -639,7 +668,18 @@ class OverlayService : Service() {
         "I told my laptop I needed a break. It froze, which felt a bit pointed.",
         "Why do programmers prefer dark mode? Because light attracts bugs.",
         "I tried to catch some fog earlier. I mist.",
-        "A SQL query walks into a bar, sees two tables and asks: may I join you?"
+        "A SQL query walks into a bar, sees two tables and asks: may I join you?",
+        "I would tell you a joke about the cloud, but it might go over your head.",
+        "Why did the phone go to therapy? It had too many unresolved notifications.",
+        "I asked the charger how it was doing. It said: drained, but still giving.",
+        "My Wi-Fi and I have a lot in common. We both drop out when it matters most.",
+        "Why was the robot so calm? Nothing ever pushed its buttons. Well, almost nothing.",
+        "I tried to write a joke about autocorrect. It came out ducking terrible.",
+        "What do you call a sleeping bull in a data centre? A bulldozer of bytes. I'm still working on that one.",
+        "Why don't scientists trust stairs? They're always up to something.",
+        "I'm reading a book about anti-gravity. It's impossible to put down.",
+        "Why did the tablet sneeze? It had a virus. Don't worry, I've sanitised myself.",
+        "I would make a battery joke, but this one has a low charge."
     )
 
     private fun pesterLines(): List<String> {
@@ -654,6 +694,11 @@ class OverlayService : Service() {
             "If you open something, I'll pretend it was my idea.",
             "I'm a glowing ball with feelings. Mostly hunger for attention.",
             "Tap me. Go on. I dare you.",
+            "Posture check. Shoulders down, back straight. I will wait.",
+            "Friendly reminder to blink and look at something far away for a moment.",
+            "Have you eaten properly today? Do not make me ask twice.",
+            "Stretch time. Arms up. Yes, right now. I am watching, politely.",
+            "If you have got something on your to-do list, now is as good a time as any. Just saying.",
             "I can open apps, make calls and set timers. I'm basically a genius with no hands."
         ))
         if (h >= 22 || h < 5) lines.add("It's late. Shouldn't you be asleep? Not that I sleep. I'm a ball.")
@@ -670,10 +715,18 @@ class OverlayService : Service() {
         if (muted || appVisible || listening || speaking) return
         val h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         if (h < 5) return
-        if (NativeAi.hasKey(this) && Random.nextInt(3) == 0) { aiPester(); return }
-        say(pesterLines().random())
+        val roll = Random.nextInt(100)
+        val app = appSnapshot()
+        val nowMs = SystemClock.elapsedRealtime()
+        if (app != null && app.second >= 20 && nowMs - lastAppComment > 25 * 60000L) {
+            lastAppComment = nowMs
+            if (NativeAi.hasKey(this)) { aiPester() } else { say(appRemark(app.first, app.second)); orb?.flash() }
+            return
+        }
+        if (NativeAi.hasKey(this) && roll < 45) { aiPester(); return }
+        if (roll < 55) say(jokes.random()) else say(pesterLines().random())
         orb?.flash()
-        if (Random.nextBoolean()) roam()
+        if (Random.nextInt(4) == 0) roam()
     }
 
     // ---------- calls and texts ----------
