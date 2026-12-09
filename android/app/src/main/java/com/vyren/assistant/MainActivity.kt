@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -34,19 +35,19 @@ class MainActivity : ComponentActivity() {
     private var ttsReady = false
     private var recognizer: SpeechRecognizer? = null
     private var pendingVoiceStart = false
-    private var pendingFloating = false
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (pendingFloating) {
-            pendingFloating = false
-            launchFloatingService(granted)
-        } else {
-            if (granted && pendingVoiceStart) startRecognizer()
-            else notifyJs("onNativeRecognitionError", "Microphone permission was not granted")
-            pendingVoiceStart = false
-        }
+        if (granted && pendingVoiceStart) startRecognizer()
+        else notifyJs("onNativeRecognitionError", "Microphone permission was not granted")
+        pendingVoiceStart = false
+    }
+
+    private val floatPermissionsLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { _ ->
+        launchFloatingService(ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -139,10 +140,15 @@ class MainActivity : ComponentActivity() {
                 try { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) } catch (_: Exception) {}
                 return@runOnUiThread
             }
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                pendingFloating = true
-                permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-            } else launchFloatingService(true)
+            val wanted = ArrayList<String>()
+            wanted.add(Manifest.permission.RECORD_AUDIO)
+            wanted.add(Manifest.permission.READ_CONTACTS)
+            wanted.add(Manifest.permission.CALL_PHONE)
+            wanted.add(Manifest.permission.SEND_SMS)
+            if (Build.VERSION.SDK_INT >= 33) wanted.add(Manifest.permission.POST_NOTIFICATIONS)
+            val missing = wanted.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
+            if (missing.isNotEmpty()) floatPermissionsLauncher.launch(missing.toTypedArray())
+            else launchFloatingService(true)
         }
     }
 

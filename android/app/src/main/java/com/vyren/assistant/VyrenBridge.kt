@@ -28,4 +28,8 @@ class VyrenBridge(private val activity: MainActivity) {
 
     @JavascriptInterface
     fun isFloating(): Boolean = OverlayService.instance != null
+
+    @JavascriptInterface
+    fun setAiConfig(provider: String, key: String, model: String) =
+        NativeAi.save(activity.applicationContext, provider, key, model)
 }

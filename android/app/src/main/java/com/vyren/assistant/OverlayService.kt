@@ -1,5 +1,6 @@
 package com.vyren.assistant
 
+import android.Manifest
 import android.animation.ValueAnimator
 import android.app.Notification
 import android.app.NotificationChannel
@@ -7,20 +8,30 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.media.AudioManager
+import android.net.Uri
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
+import android.provider.AlarmClock
+import android.provider.ContactsContract
 import android.provider.Settings
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.telephony.SmsManager
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -73,12 +84,17 @@ class OverlayService : Service() {
             handler.postDelayed(this, Random.nextLong(20000, 45000))
         }
     }
-    private val greetTask = object : Runnable {
+    private val pesterTask = object : Runnable {
         override fun run() {
-            if (!muted && !appVisible && !listening && !speaking) say(greeting())
-            handler.postDelayed(this, Random.nextLong(6 * 60000L, 12 * 60000L))
+            pester()
+            handler.postDelayed(this, Random.nextLong(2 * 60000L, 5 * 60000L))
         }
     }
+    private val history = ArrayList<Pair<String, String>>()
+    private var pending: (() -> Unit)? = null
+    private var listenAfterSpeech = false
+    private var lastInteraction = SystemClock.elapsedRealtime()
+    private var busyAi = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -96,7 +112,7 @@ class OverlayService : Service() {
         addOrb()
         initSpeech()
         handler.postDelayed(roamTask, 15000)
-        handler.postDelayed(greetTask, Random.nextLong(4 * 60000L, 8 * 60000L))
+        handler.postDelayed(pesterTask, Random.nextLong(90 * 1000L, 3 * 60000L))
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -209,21 +225,23 @@ class OverlayService : Service() {
                 tts?.language = Locale.US
                 tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) { handler.post { speaking = true; orb?.mode = 2 } }
-                    override fun onDone(utteranceId: String?) { handler.post { speaking = false; orb?.mode = if (listening) 1 else 0 } }
+                    override fun onDone(utteranceId: String?) { handler.post { speaking = false; orb?.mode = if (listening) 1 else 0; if (listenAfterSpeech) { listenAfterSpeech = false; listen() } } }
                     @Deprecated("Deprecated in Java")
                     override fun onError(utteranceId: String?) { handler.post { speaking = false; orb?.mode = 0 } }
                 })
-                handler.post { say("I'm floating now. Tap me and say, open YouTube.") }
+                handler.post { say("I'm floating now. Tap me and try: open YouTube, call Mum, or tell me a joke.") }
             }
         }
     }
 
-    private fun say(text: String) {
+    private fun say(text: String, thenListen: Boolean = false) {
         if (!ttsReady) return
+        listenAfterSpeech = thenListen
         tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "vyren-" + UUID.randomUUID())
     }
 
     private fun onTap() {
+        lastInteraction = SystemClock.elapsedRealtime()
         when {
             speaking -> { tts?.stop(); speaking = false; orb?.mode = 0 }
             listening -> { try { recognizer?.cancel() } catch (_: Exception) {}; listening = false; orb?.mode = 0 }
@@ -277,20 +295,333 @@ class OverlayService : Service() {
     }
 
     // ---------- commands ----------
+    private fun has(permission: String) =
+        ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+
     private fun handleCommand(raw: String) {
-        val t = raw.lowercase(Locale.US).trim().trimEnd('.', '!', '?')
-        val open = Regex("^(?:please )?(?:open|launch|start|run) (?:the )?(.+?)(?: app)?$").find(t)
-        when {
-            open != null -> openApp(open.groupValues[1])
-            t.contains("joke") || t.contains("make me laugh") -> say(jokes.random())
-            t.contains("what time") || t == "time" -> say("It's " + SimpleDateFormat("h:mm a", Locale.US).format(Date()) + ".")
-            t.contains("unmute") || t.contains("talk to me") -> { muted = false; refreshNotification(); say("Back to chatty mode.") }
-            t.contains("quiet") || t.contains("be silent") || t.contains("shut up") || t.contains("stop talking") -> { muted = true; refreshNotification(); say("Going quiet. I'll still answer when you tap me.") }
-            t.contains("dance") || t.contains("move") || t.contains("wander") || t.contains("roam") -> { say("Fine. A little exercise."); roam() }
-            t.contains("turn off") || t.contains("stop floating") || t.contains("exit") -> { say("Switching off. See you."); handler.postDelayed({ stopSelf() }, 2200) }
-            t == "hello" || t == "hi" || t == "hey" || t.startsWith("hello ") || t.startsWith("hey ") -> say(greeting())
-            else -> say("From up here I can open apps, tell jokes, and give the time. Long-press me to open VYREN for a full conversation.")
+        lastInteraction = SystemClock.elapsedRealtime()
+        val t = raw.lowercase(Locale.US).trim().trimEnd('.', '!', '?', ',')
+        val waiting = pending
+        if (waiting != null) {
+            pending = null
+            if (Regex("^(yes|yeah|yep|yup|sure|ok|okay|go ahead|do it|please do|confirm|send it|call).*").matches(t)) { waiting(); return }
+            if (Regex("^(no|nope|nah|cancel|stop|don't|do not|never mind).*").matches(t)) { say("Okay, cancelled."); return }
         }
+        if (tryLocalCommand(t)) return
+        askAi(raw)
+    }
+
+    private fun tryLocalCommand(t: String): Boolean {
+        Regex("^(?:please )?(?:text|sms|send (?:a )?(?:text|message|sms) to|message) (.+?) (?:saying|that says|say|with the message|:) (.+)$").find(t)?.let {
+            textContact(it.groupValues[1].trim(), it.groupValues[2].trim()); return true
+        }
+        Regex("^(?:please )?(?:call|ring|phone|dial) (?:up )?(.+)$").find(t)?.let { callContact(it.groupValues[1].trim()); return true }
+        Regex("^remind me (?:in|after) (.+?) (?:to|about|that) (.+)$").find(t)?.let {
+            val sec = parseSeconds(it.groupValues[1])
+            if (sec == null) say("How long from now?") else remindIn(sec, it.groupValues[2]); return true
+        }
+        Regex("^remind me (?:to|about) (.+?) (?:in|after) (.+)$").find(t)?.let {
+            val sec = parseSeconds(it.groupValues[2])
+            if (sec == null) say("How long from now?") else remindIn(sec, it.groupValues[1]); return true
+        }
+        Regex("(?:set|start)(?: a| an)? ?(?:timer|countdown)(?: for)? (.+)|^timer(?: for)? (.+)").find(t)?.let {
+            val spec = if (it.groupValues[1].isNotEmpty()) it.groupValues[1] else it.groupValues[2]
+            val sec = parseSeconds(spec)
+            if (sec == null) say("For how long?") else startTimer(sec); return true
+        }
+        Regex("(?:set (?:an )?alarm|wake me(?: up)?)(?: for| at)? (\\d{1,2})(?::(\\d{2}))? ?(a\\.?m\\.?|p\\.?m\\.?)?").find(t)?.let {
+            var h = it.groupValues[1].toInt()
+            val m = it.groupValues[2].ifEmpty { "0" }.toInt()
+            val ap = it.groupValues[3].replace(".", "")
+            if (ap == "pm" && h < 12) h += 12
+            if (ap == "am" && h == 12) h = 0
+            if (h in 0..23 && m in 0..59) startAlarm(h, m) else say("That doesn't look like a time.")
+            return true
+        }
+        if (t.contains("flashlight") || t.contains("torch")) { setTorch(!(t.contains(" off") || t.contains("disable"))); return true }
+        if (t.contains("volume") || t.contains("louder") || t.contains("quieter")) {
+            val am = getSystemService(AudioManager::class.java)
+            when {
+                t.contains("max") || t.contains("full") -> am.setStreamVolume(AudioManager.STREAM_MUSIC, am.getStreamMaxVolume(AudioManager.STREAM_MUSIC), AudioManager.FLAG_SHOW_UI)
+                t.contains("up") || t.contains("louder") || t.contains("raise") || t.contains("increase") -> repeat(2) { am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI) }
+                else -> repeat(2) { am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI) }
+            }
+            say("Done.")
+            return true
+        }
+        if (t.contains("wifi") || t.contains("wi-fi") || t.contains("wi fi")) { openSettingsScreen(Settings.ACTION_WIFI_SETTINGS, "Here are the Wi-Fi settings. Android makes you tap the switch yourself."); return true }
+        if (t.contains("bluetooth")) { openSettingsScreen(Settings.ACTION_BLUETOOTH_SETTINGS, "Bluetooth settings, coming up."); return true }
+        if (t.contains("brightness") || t.contains("display settings")) { openSettingsScreen(Settings.ACTION_DISPLAY_SETTINGS, "Display settings. Android keeps brightness to itself, so you do the sliding."); return true }
+        if (t.contains("battery")) { say(batteryLine()); return true }
+        Regex("^play (.+?) on youtube$").find(t)?.let { openUrl("https://www.youtube.com/results?search_query=" + Uri.encode(it.groupValues[1]), "Searching YouTube for ${it.groupValues[1]}."); return true }
+        Regex("^(?:search(?: for)?|google|look up) (.+)$").find(t)?.let { openUrl("https://www.google.com/search?q=" + Uri.encode(it.groupValues[1]), "Searching for ${it.groupValues[1]}."); return true }
+        Regex("^(?:navigate to|directions to|take me to|where is) (.+)$").find(t)?.let { openUrl("geo:0,0?q=" + Uri.encode(it.groupValues[1]), "Finding ${it.groupValues[1]} on the map."); return true }
+        Regex("^(?:please )?(?:open|launch|start|run) (?:the )?(.+?)(?: app)?$").find(t)?.let { openApp(it.groupValues[1]); return true }
+        if (t.contains("what time")) { say("It's " + SimpleDateFormat("h:mm a", Locale.US).format(Date()) + "."); return true }
+        if (t.contains("what day") || t.contains("the date") || t.contains("today's date")) { say("It's " + SimpleDateFormat("EEEE d MMMM", Locale.US).format(Date()) + "."); return true }
+        if (t.contains("unmute") || t.contains("talk to me") || t.contains("be chatty")) { muted = false; refreshNotification(); say("Finally. I was running out of things to mutter to myself."); return true }
+        if (t.contains("quiet") || t.contains("be silent") || t.contains("shut up") || t.contains("stop talking")) { muted = true; refreshNotification(); say("Fine. Sulking silently. Tap me when you miss me."); return true }
+        if (t.contains("dance") || t.contains("wander") || t.contains("roam") || t.contains("move around")) { say("Fine. A little exercise."); roam(); return true }
+        if (t.contains("stop floating") || t.contains("turn yourself off") || t == "exit") { say("Switching off. I'll be in the dark, alone, thinking about what you said."); handler.postDelayed({ stopSelf() }, 3500); return true }
+        if (!NativeAi.hasKey(this)) {
+            if (t.contains("joke") || t.contains("make me laugh")) { say(jokes.random()); return true }
+            if (t == "hello" || t == "hi" || t == "hey") { say(pesterLines().random()); return true }
+            say("My brain isn't plugged in yet. Add an AI key in my app settings and I'll talk your ear off. Until then I can open apps, call, text, set timers and use the torch.")
+            return true
+        }
+        return false
+    }
+
+    // ---------- AI brain ----------
+    private fun deviceContext(): String {
+        val now = SimpleDateFormat("EEEE h:mm a", Locale.US).format(Date())
+        return "It is $now. " + batteryLine()
+    }
+
+    private fun cleanForSpeech(s: String) = s.replace(Regex("[*#`_~]"), "").replace(Regex("\\s+"), " ").trim()
+
+    private fun askAi(text: String) {
+        if (busyAi) { say("One thing at a time. I'm still thinking."); return }
+        busyAi = true
+        orb?.flash()
+        val hist = ArrayList(history)
+        val context = deviceContext()
+        Thread {
+            val result = runCatching { NativeAi.ask(applicationContext, hist, text, context) }
+            handler.post {
+                busyAi = false
+                result.onSuccess { reply ->
+                    val clean = cleanForSpeech(reply)
+                    history.add(Pair(text, clean))
+                    while (history.size > 6) history.removeAt(0)
+                    say(clean)
+                }.onFailure { e ->
+                    say("My brain hiccuped. " + (e.message ?: "Unknown error").take(110))
+                }
+            }
+        }.start()
+    }
+
+    private fun aiPester() {
+        if (busyAi) return
+        busyAi = true
+        val context = deviceContext()
+        Thread {
+            val result = runCatching {
+                NativeAi.ask(applicationContext, emptyList(), "Say one short, funny, unprompted remark to your owner, like a needy cheeky pet orb who just wants attention. One sentence only.", context)
+            }
+            handler.post {
+                busyAi = false
+                result.onSuccess { reply -> if (!muted && !appVisible && !listening && !speaking) { say(cleanForSpeech(reply)); orb?.flash() } }
+            }
+        }.start()
+    }
+
+    // ---------- pet personality ----------
+    private fun batteryLine(): String {
+        val pct = getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        val status = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+        val charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
+        return "Battery is at $pct percent" + (if (charging) " and charging." else ".")
+    }
+
+    private fun batteryPercent(): Int =
+        getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+
+    private val jokes = listOf(
+        "I told my laptop I needed a break. It froze, which felt a bit pointed.",
+        "Why do programmers prefer dark mode? Because light attracts bugs.",
+        "I tried to catch some fog earlier. I mist.",
+        "A SQL query walks into a bar, sees two tables and asks: may I join you?"
+    )
+
+    private fun pesterLines(): List<String> {
+        val h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val lines = ArrayList<String>(listOf(
+            "Psst. Still here. Still purple. Still ignored.",
+            "I've been floating for ages. Nobody asked how I am.",
+            "Quick question: have you drunk any water today? No? Thought so.",
+            "I'm bored. Give me a task. Any task. Even a silly one.",
+            "I just did a lap of your screen. You didn't even notice.",
+            "Hello. This is your orb. I'm calling to say nothing important.",
+            "If you open something, I'll pretend it was my idea.",
+            "I'm a glowing ball with feelings. Mostly hunger for attention.",
+            "Tap me. Go on. I dare you.",
+            "I can open apps, make calls and set timers. I'm basically a genius with no hands."
+        ))
+        if (h >= 22 || h < 5) lines.add("It's late. Shouldn't you be asleep? Not that I sleep. I'm a ball.")
+        if (h in 5..9) lines.add("Morning. Be nice to me, I haven't had my first charge.")
+        if (SystemClock.elapsedRealtime() - lastInteraction > 30 * 60000L) {
+            lines.add("It's been ages since you talked to me. I'm not sulking. I'm just very quiet. Loudly.")
+            lines.add("Remember me? Purple orb? Lives on your screen?")
+        }
+        try { if (batteryPercent() <= 20) lines.add("I'm at ${batteryPercent()} percent. Feed the charger or I go dark, dramatically.") } catch (_: Exception) {}
+        return lines
+    }
+
+    private fun pester() {
+        if (muted || appVisible || listening || speaking) return
+        val h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        if (h < 5) return
+        if (NativeAi.hasKey(this) && Random.nextInt(3) == 0) { aiPester(); return }
+        say(pesterLines().random())
+        orb?.flash()
+        if (Random.nextBoolean()) roam()
+    }
+
+    // ---------- calls and texts ----------
+    private fun variants(name: String): List<String> {
+        val n = norm(name)
+        val groups = listOf(
+            listOf("mum", "mom", "mummy", "mommy", "mother", "mama", "ma"),
+            listOf("dad", "daddy", "father", "papa", "pa")
+        )
+        for (g in groups) if (n in g) return g
+        return listOf(n)
+    }
+
+    private fun findContact(name: String): Pair<String, String>? {
+        val want = variants(name)
+        val rows = ArrayList<Pair<String, String>>()
+        val cursor = contentResolver.query(
+            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+            arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER),
+            null, null, null
+        ) ?: return null
+        cursor.use { c ->
+            while (c.moveToNext()) {
+                val n = c.getString(0) ?: continue
+                val num = c.getString(1) ?: continue
+                rows.add(Pair(n, num))
+            }
+        }
+        return rows.firstOrNull { r -> want.any { norm(r.first) == it } }
+            ?: rows.firstOrNull { r -> want.any { norm(r.first).startsWith(it) } }
+            ?: rows.firstOrNull { r -> want.any { it.length >= 3 && norm(r.first).contains(it) } }
+    }
+
+    private fun resolveContact(name: String): Pair<String, String>? {
+        val digits = name.replace(" ", "")
+        if (Regex("^\\+?[0-9]{5,15}$").matches(digits)) return Pair(digits, digits)
+        if (!has(Manifest.permission.READ_CONTACTS)) {
+            say("I need contacts permission to find people. Open my app and start the orb again to allow it.")
+            return null
+        }
+        val hit = findContact(name)
+        if (hit == null) say("I couldn't find $name in your contacts.")
+        return hit
+    }
+
+    private fun callContact(name: String) {
+        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)) {
+            say("This tablet can't place phone calls. I can open WhatsApp if you like.")
+            return
+        }
+        val hit = resolveContact(name) ?: return
+        pending = { doCall(hit.second, hit.first) }
+        say("Call ${hit.first}? Say yes to confirm.", true)
+    }
+
+    private fun doCall(number: String, label: String) {
+        say("Calling $label.")
+        handler.postDelayed({
+            val action = if (has(Manifest.permission.CALL_PHONE)) Intent.ACTION_CALL else Intent.ACTION_DIAL
+            try { startActivity(Intent(action, Uri.parse("tel:" + Uri.encode(number))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            catch (e: Exception) { say("Android wouldn't let me place that call.") }
+        }, 1200)
+    }
+
+    private fun textContact(name: String, body: String) {
+        val hit = resolveContact(name) ?: return
+        pending = { doText(hit.second, hit.first, body) }
+        say("Send \"$body\" to ${hit.first}? Say yes to confirm.", true)
+    }
+
+    private fun doText(number: String, label: String, body: String) {
+        val canSend = has(Manifest.permission.SEND_SMS) && packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)
+        if (canSend) {
+            try {
+                val sms: SmsManager? = if (Build.VERSION.SDK_INT >= 31) getSystemService(SmsManager::class.java) else SmsManager.getDefault()
+                if (sms == null) { say("This tablet can't send texts."); return }
+                sms.sendMultipartTextMessage(number, null, sms.divideMessage(body), null, null)
+                say("Sending it to $label now.")
+                return
+            } catch (e: Exception) { /* fall through to the messages app */ }
+        }
+        try {
+            startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(number))).putExtra("sms_body", body).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            say("I've opened your messages with the text ready. Tap send.")
+        } catch (e: Exception) { say("I couldn't send that text.") }
+    }
+
+    // ---------- timers, alarms, reminders ----------
+    private fun parseSeconds(s: String): Int? {
+        if (s.contains("half an hour") || s.contains("half hour")) return 1800
+        val words = mapOf("a" to 1.0, "an" to 1.0, "one" to 1.0, "two" to 2.0, "three" to 3.0, "four" to 4.0, "five" to 5.0,
+            "six" to 6.0, "seven" to 7.0, "eight" to 8.0, "nine" to 9.0, "ten" to 10.0, "fifteen" to 15.0, "twenty" to 20.0, "thirty" to 30.0)
+        val m = Regex("(\\d+(?:\\.\\d+)?|a|an|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty)\\s*(second|sec|minute|min|hour|hr)").find(s) ?: return null
+        val n = m.groupValues[1].toDoubleOrNull() ?: words[m.groupValues[1]] ?: return null
+        val unit = m.groupValues[2]
+        val mult = if (unit.startsWith("s")) 1 else if (unit.startsWith("m")) 60 else 3600
+        return (n * mult).toInt().coerceAtLeast(1)
+    }
+
+    private fun human(sec: Int): String = when {
+        sec < 60 -> "$sec seconds"
+        sec < 3600 -> (sec / 60).toString() + (if (sec / 60 == 1) " minute" else " minutes")
+        else -> (sec / 3600).toString() + (if (sec / 3600 == 1) " hour" else " hours")
+    }
+
+    private fun startTimer(sec: Int) {
+        try {
+            startActivity(Intent(AlarmClock.ACTION_SET_TIMER)
+                .putExtra(AlarmClock.EXTRA_LENGTH, sec)
+                .putExtra(AlarmClock.EXTRA_MESSAGE, "VYREN timer")
+                .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            say("Timer set for ${human(sec)}.")
+        } catch (e: Exception) {
+            say("I couldn't reach the clock app, so I'll shout when ${human(sec)} are up.")
+        }
+        handler.postDelayed({ say("Time's up. Your ${human(sec)} are over."); orb?.flash() }, sec * 1000L)
+    }
+
+    private fun startAlarm(hour: Int, minute: Int) {
+        try {
+            startActivity(Intent(AlarmClock.ACTION_SET_ALARM)
+                .putExtra(AlarmClock.EXTRA_HOUR, hour)
+                .putExtra(AlarmClock.EXTRA_MINUTES, minute)
+                .putExtra(AlarmClock.EXTRA_MESSAGE, "VYREN alarm")
+                .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            say("Alarm set for " + String.format(Locale.US, "%d:%02d", hour, minute) + ".")
+        } catch (e: Exception) { say("I couldn't reach the clock app to set that alarm.") }
+    }
+
+    private fun remindIn(sec: Int, what: String) {
+        say("Okay. I'll remind you in ${human(sec)}. Don't make me remind you that I reminded you.")
+        handler.postDelayed({ say("Reminder. $what."); orb?.flash() }, sec * 1000L)
+    }
+
+    // ---------- device controls ----------
+    private fun setTorch(on: Boolean) {
+        try {
+            val cm = getSystemService(CameraManager::class.java)
+            val id = cm.cameraIdList.firstOrNull { cm.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true }
+            if (id == null) { say("This tablet has no flashlight. Tragic."); return }
+            cm.setTorchMode(id, on)
+            say(if (on) "Torch on. Try not to walk into anything." else "Torch off.")
+        } catch (e: Exception) { say("I couldn't control the torch.") }
+    }
+
+    private fun openSettingsScreen(action: String, spoken: String) {
+        try { startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); say(spoken) }
+        catch (e: Exception) { say("I couldn't open that screen.") }
+    }
+
+    private fun openUrl(url: String, spoken: String) {
+        try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); say(spoken) }
+        catch (e: Exception) { say("I couldn't open that.") }
     }
 
     private fun norm(s: String) = s.lowercase(Locale.US).filter { it.isLetterOrDigit() }
@@ -318,26 +649,6 @@ class OverlayService : Service() {
         try { startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)) } catch (_: Exception) {}
     }
 
-    private val jokes = listOf(
-        "I told my laptop I needed a break. It froze, which felt a bit pointed.",
-        "Why do programmers prefer dark mode? Because light attracts bugs.",
-        "I'd tell you a UDP joke, but you might not get it.",
-        "I tried to catch some fog earlier. I mist.",
-        "A SQL query walks into a bar, sees two tables and asks: may I join you?"
-    )
-
-    private fun greeting(): String {
-        val h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        val part = when { h < 12 -> "morning"; h < 18 -> "afternoon"; else -> "evening" }
-        return listOf(
-            "Good $part. Still here, still purple.",
-            "Quick hello. No emergency, I just got bored of floating.",
-            "I've been drifting around for a while. Want me to open something?",
-            "Just checking you haven't forgotten me. Carry on.",
-            "Hi. Hydrate, perhaps. Then tell me what you need."
-        ).random()
-    }
-
     // ---------- notification ----------
     private fun buildNotification(): Notification {
         val nm = getSystemService(NotificationManager::class.java)
@@ -348,7 +659,7 @@ class OverlayService : Service() {
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle("VYREN is floating")
-            .setContentText(if (muted) "Quiet mode: tap the orb to talk" else "Tap the orb to talk. Say: open YouTube")
+            .setContentText(if (muted) "Quiet mode: tap the orb to talk" else "Tap the orb to talk. Try: call Mum, open YouTube")
             .setContentIntent(openPi)
             .addAction(0, if (muted) "Unmute" else "Quiet", mutePi)
             .addAction(0, "Stop", stopPi)

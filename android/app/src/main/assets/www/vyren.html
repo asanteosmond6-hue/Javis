@@ -384,7 +384,7 @@ body:not(.settings-open) .reactor-float{translate:var(--ox,0px) var(--oy,0px);tr
         </div>
         <div class="card" id="floatCard" style="display:none">
           <h2>Floating orb · over other apps</h2>
-          <p style="font-size:.85rem;color:var(--muted);margin-bottom:12px">Turns on a live purple orb that floats above other apps, even when VYREN is closed. It drifts around the screen, says hello now and then, and you can drag it. Tap it and say <b>open YouTube</b> (or any app), ask for a joke or the time. Long-press it to open VYREN. Say <b>quiet</b> to stop the chatter. Use the notification to turn it off.</p>
+          <p style="font-size:.85rem;color:var(--muted);margin-bottom:12px">Turns on a live purple orb that floats above other apps, even when VYREN is closed. It drifts around the screen, says hello now and then, and you can drag it. It is a cheeky pet: it pesters you now and then. Tap it and say things like <b>open YouTube</b>, <b>call Mum</b>, <b>text Kofi saying I am late</b>, <b>set a timer for 10 minutes</b>, <b>remind me in 20 minutes to eat</b>, <b>wake me at 6:30 am</b>, <b>torch on</b>, <b>volume up</b>, <b>search for jollof recipe</b>, or just chat (needs your AI key). Calls and texts always ask you to confirm. Long-press the orb to open VYREN. Say <b>quiet</b> to stop the chatter. Use the notification to turn it off.</p>
           <div class="row"><button class="btn" id="floatOn">Start floating orb</button><button class="btn sm" id="floatOff">Stop</button></div>
           <div class="interim" id="floatStatus" aria-live="polite"></div>
         </div>
@@ -526,7 +526,7 @@ function setSync(on) {
   $("#syncPill").textContent = on ? "DRIVE SYNCED" : "LOCAL ONLY";
   $("#syncPill").classList.toggle("on", on);
   $("#stSync").textContent = on ? "DRIVE" : "LOCAL";
-  $("#authBtn").textContent = on ? "Signed in ✓" : "Sign in with Google";
+  $("#authBtn").textContent = on ? "Signed in ✓ (tap to sign out)" : "Sign in with Google";
 }
 function clientId() { return GOOGLE_CLIENT_ID || (function () { try { return localStorage.getItem(LS_CLIENT) || ""; } catch (e) { return ""; } })(); }
 
@@ -548,7 +548,8 @@ function signIn() {
 }
 function signOut() {
   if (accessToken && window.google) { try { google.accounts.oauth2.revoke(accessToken, () => {}); } catch (e) {} }
-  accessToken = null; tokenClient = null; try { localStorage.removeItem("jarvis_token"); } catch (e) {} setSync(false); toast("Signed out");
+  if (typeof calToken !== "undefined" && calToken && window.google) { try { google.accounts.oauth2.revoke(calToken, () => {}); } catch (e) {} }
+  accessToken = null; tokenClient = null; calToken = null; calClient = null; try { localStorage.removeItem("jarvis_token"); localStorage.removeItem("jarvis_cal_token"); } catch (e) {} setSync(false); try { $("#calStatus").textContent = "Calendar not connected."; } catch (e) {} toast("Signed out of Google");
 }
 
 /* ================= MEMORY (notes) ================= */
@@ -987,7 +988,7 @@ $("#setSens").onchange = persist;
 $("#testVoice").onclick = () => speak("Voice check complete. I am VYREN. Systems are online, and I am ready when you are.");
 $("#clientId").value = clientId();
 $("#saveClient").onclick = () => { try { localStorage.setItem(LS_CLIENT, $("#clientId").value.trim()); } catch (e) {} tokenClient = null; toast("Client ID saved"); };
-$("#authBtn").onclick = () => accessToken ? toast("Already signed in") : signIn();
+$("#authBtn").onclick = () => accessToken ? signOut() : signIn();
 $("#syncNow").onclick = async () => { if (!accessToken) return toast("Sign in first"); await driveSave(); toast("Synced"); };
 $("#signOut").onclick = signOut;
 
@@ -1236,6 +1237,14 @@ log("sys", "VYREN core online. Tap the floating reactor to listen, or use Talk f
   try { st(window.VyrenNative.isFloating() ? "Floating orb is ON." : "Floating orb is OFF."); } catch (e) {}
   $("#floatOn").onclick = () => window.VyrenNative.startFloating();
   $("#floatOff").onclick = () => window.VyrenNative.stopFloating();
+})();
+
+/* ===== VYREN v11: share AI settings with the floating orb ===== */
+(() => {
+  if (!nativeAndroid || typeof window.VyrenNative.setAiConfig !== "function") return;
+  const sync = () => { try { const c = aiCfg(); window.VyrenNative.setAiConfig(c.provider || "gemini", c.key || "", c.model || ""); } catch (e) {} };
+  sync();
+  $("#aiSave").addEventListener("click", () => setTimeout(sync, 50));
 })();
 })();
 </script>

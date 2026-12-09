@@ -11,8 +11,8 @@ android {
         applicationId = "com.vyren.assistant"
         minSdk = 26
         targetSdk = 35
-        versionCode = 11
-        versionName = "10.0-floating-orb"
+        versionCode = 12
+        versionName = "11.0-pet-orb"
     }
 
     buildTypes {
