@@ -5,6 +5,9 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
+import android.app.usage.UsageStatsManager
+import android.app.usage.UsageEvents
+import android.content.Context
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
@@ -371,6 +374,63 @@ class MainActivity : ComponentActivity() {
     }
 
     internal fun stopNativeVoiceInput() { runOnUiThread { try { recognizer?.cancel() } catch (_: Exception) {} } }
+
+
+    internal fun openScreenAwarenessSettings() {
+        runOnUiThread {
+            try { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            catch (_: Exception) { notifyJs("onNativeAccessError", "Could not open Accessibility settings") }
+        }
+    }
+
+    internal fun screenAwarenessStatus(): String {
+        val enabled = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
+        val component = "$packageName/${VyrenAccessibilityService::class.java.name}"
+        return if (enabled.split(':').any { it.equals(component, true) }) "enabled" else "disabled"
+    }
+
+    internal fun getVisibleScreenText(): String {
+        if (screenAwarenessStatus() != "enabled") return "Screen awareness is off. Enable VYREN Screen Awareness in Android Accessibility settings first."
+        val age = System.currentTimeMillis() - VyrenAccessibilityService.latestUpdatedAt
+        val text = VyrenAccessibilityService.latestVisibleText
+        return if (text.isBlank() || age > 15_000L) "I do not have fresh screen text. Keep the screen open, wait a moment, and ask again." else text
+    }
+
+    internal fun openAppAwarenessSettings() {
+        runOnUiThread {
+            try { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
+            catch (_: Exception) { notifyJs("onNativeAccessError", "Could not open Usage Access settings") }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    internal fun appAwarenessStatus(): String {
+        val ops = getSystemService(Context.APP_OPS_SERVICE) as android.app.AppOpsManager
+        val mode = ops.checkOpNoThrow("android:get_usage_stats", android.os.Process.myUid(), packageName)
+        return if (mode == android.app.AppOpsManager.MODE_ALLOWED) "enabled" else "disabled"
+    }
+
+    internal fun getForegroundApp(): String {
+        if (appAwarenessStatus() != "enabled") return "App awareness is off. Enable VYREN under Android Usage Access settings first."
+        val manager = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+        val end = System.currentTimeMillis()
+        val events = manager.queryEvents(end - 60_000, end)
+        val event = UsageEvents.Event()
+        var top = ""
+        var latest = 0L
+        while (events.hasNextEvent()) {
+            events.getNextEvent(event)
+            if (event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND && event.timeStamp >= latest) {
+                latest = event.timeStamp
+                top = event.packageName ?: ""
+            }
+        }
+        if (top.isBlank()) return "I cannot identify the foreground app yet. Try again while the app is open."
+        return try {
+            val label = packageManager.getApplicationLabel(packageManager.getApplicationInfo(top, 0)).toString()
+            "$label ($top)"
+        } catch (_: Exception) { top }
+    }
 
     internal fun isLocalAssetPage(): Boolean =
         ::webView.isInitialized && (webView.url?.startsWith("https://appassets.androidplatform.net/assets/www/") == true)

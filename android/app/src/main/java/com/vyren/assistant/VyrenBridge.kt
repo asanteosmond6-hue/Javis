@@ -33,6 +33,24 @@ class VyrenBridge(private val activity: MainActivity) {
     fun isFloating(): Boolean = OverlayService.instance != null
 
     @JavascriptInterface
+    fun openScreenAwarenessSettings() = activity.openScreenAwarenessSettings()
+
+    @JavascriptInterface
+    fun getScreenAwarenessStatus(): String = activity.screenAwarenessStatus()
+
+    @JavascriptInterface
+    fun getVisibleScreenText(): String = activity.getVisibleScreenText()
+
+    @JavascriptInterface
+    fun openAppAwarenessSettings() = activity.openAppAwarenessSettings()
+
+    @JavascriptInterface
+    fun getAppAwarenessStatus(): String = activity.appAwarenessStatus()
+
+    @JavascriptInterface
+    fun getForegroundApp(): String = activity.getForegroundApp()
+
+    @JavascriptInterface
     fun authorizeGoogle(scopes: String, purpose: String) =
         activity.requestGoogleAuthorization(scopes, purpose)
 

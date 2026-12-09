@@ -323,6 +323,9 @@ class OverlayService : Service() {
                 tts?.language = Locale.US
                 tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) { handler.post { speaking = true; orb?.mode = 2 } }
+                    override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) {
+                        handler.post { if (speaking) orb?.flash() }
+                    }
                     override fun onDone(utteranceId: String?) { handler.post {
                         speaking = false
                         orb?.mode = if (listening) 1 else 0

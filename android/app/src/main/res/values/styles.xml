@@ -8,4 +8,5 @@
         <item name="android:windowActionModeOverlay">true</item>
         <item name="android:windowBackground">#090613</item>
     </style>
+    <string name="vyren_accessibility_description">Reads visible on-screen text only when you explicitly enable VYREN Screen Awareness. Password and editable fields are excluded. You can turn it off in Android Accessibility settings.</string>
 </resources>

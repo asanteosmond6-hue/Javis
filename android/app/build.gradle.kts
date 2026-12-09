@@ -11,8 +11,8 @@ android {
         applicationId = "com.vyren.assistant"
         minSdk = 26
         targetSdk = 35
-        versionCode = 15
-        versionName = "16.0-ultimate-companion"
+        versionCode = 18
+        versionName = "19.0-mechanical-reactor"
     }
 
     buildTypes {
