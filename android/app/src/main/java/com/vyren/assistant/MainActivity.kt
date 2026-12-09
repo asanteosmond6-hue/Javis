@@ -160,8 +160,19 @@ class MainActivity : ComponentActivity() {
                 return true
             }
 
+            override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                super.onPageStarted(view, url, favicon)
+                currentPageUrl = url
+            }
+
+            override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+                super.doUpdateVisitedHistory(view, url, isReload)
+                currentPageUrl = url
+            }
+
             override fun onPageFinished(view: WebView, url: String) {
                 super.onPageFinished(view, url)
+                currentPageUrl = url
                 view.evaluateJavascript("window.VYREN_NATIVE_APP = true; window.onNativeVoicesReady && window.onNativeVoicesReady();", null)
             }
 
@@ -432,8 +443,11 @@ class MainActivity : ComponentActivity() {
         } catch (_: Exception) { top }
     }
 
+    // Cached on the UI thread: the JavaScript bridge runs on another thread, where WebView.getUrl() throws.
+    @Volatile private var currentPageUrl: String = ""
+
     internal fun isLocalAssetPage(): Boolean =
-        ::webView.isInitialized && (webView.url?.startsWith("https://appassets.androidplatform.net/assets/www/") == true)
+        currentPageUrl.startsWith("https://appassets.androidplatform.net/assets/www/")
 
     internal fun notifyJs(function: String, value: String? = null, rawNumber: Boolean = false) {
         runOnUiThread {
