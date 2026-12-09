@@ -51,7 +51,7 @@ import kotlin.random.Random
  * VYREN's movable hovering robot companion. A foreground microphone service
  * listens for the user's configurable wake nickname and then accepts a command.
  */
-class OverlayService : Service() {
+class OverlayService : Service() {private var serviceDestroyed = false
     companion object {
         @Volatile var instance: OverlayService? = null
         @Volatile var appVisible = false
